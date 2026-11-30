@@ -112,6 +112,33 @@ object SentinalRustJniNative {
         thresholdPercent: Int,
         forceBatterySaver: Boolean
     ): String
+
+    @JvmStatic
+    external fun nativeComputeNextScheduleAlarmOffsetMs(
+        startHour: Int,
+        startMinute: Int,
+        endHour: Int,
+        endMinute: Int,
+        activeDaysMask: Int,
+        currentDayOfWeek: Int,
+        currentHour: Int,
+        currentMinute: Int,
+        currentSecond: Int,
+        currentMillis: Int,
+        isCurrentlyInWindow: Boolean
+    ): Long
+
+    @JvmStatic
+    external fun nativeAggregateWeeklyShieldMetrics(
+        silencedCsv: String,
+        callsCsv: String
+    ): String
+
+    @JvmStatic
+    external fun nativeAggregateGamingComparison(
+        thisWeekCsv: String,
+        lastWeekCsv: String
+    ): String
 }
 
 /**
@@ -187,6 +214,36 @@ interface RustBatterySaverInterface {
         isCharging: Boolean,
         config: SentinalRustCoreBridge.RustBatterySaverConfig = SentinalRustCoreBridge.RustBatterySaverConfig()
     ): SentinalRustCoreBridge.RustBatterySaverOutcome
+}
+
+/**
+ * Kotlin interface exposing the Rust-based Weekly Analytics & Schedule Alarm Boundary Engine
+ * (`analytics_scheduler.rs`) to the Android application layer.
+ */
+interface RustAnalyticsAndSchedulerInterface {
+    fun aggregateWeeklyShieldMetrics(
+        silencedByDay: IntArray,
+        callsByDay: IntArray
+    ): SentinalRustCoreBridge.RustWeeklyShieldMetricsOutcome
+
+    fun aggregateGamingComparison(
+        thisWeekMins: IntArray,
+        lastWeekMins: IntArray
+    ): SentinalRustCoreBridge.RustGamingComparisonOutcome
+
+    fun computeNextScheduleAlarmOffsetMs(
+        startHour: Int,
+        startMinute: Int,
+        endHour: Int,
+        endMinute: Int,
+        activeDays: Set<Int>,
+        currentDayOfWeek: Int,
+        currentHour: Int,
+        currentMinute: Int,
+        currentSecond: Int,
+        currentMillis: Int,
+        isCurrentlyInWindow: Boolean
+    ): Long?
 }
 
 /**
@@ -553,11 +610,58 @@ object SentinalRustJniWireCodec {
             executionMicros = executionMicros
         )
     }
+
+    fun decodeWeeklyShieldMetricsFromWire(
+        wirePayload: String,
+        executionMicros: Long = 1L
+    ): SentinalRustCoreBridge.RustWeeklyShieldMetricsOutcome {
+        val parts = wirePayload.split("|", limit = 6)
+        val totalSilenced = parts.getOrNull(0)?.toIntOrNull() ?: 0
+        val totalCalls = parts.getOrNull(1)?.toIntOrNull() ?: 0
+        val peakIdx = parts.getOrNull(2)?.toIntOrNull() ?: -1
+        val peakTotal = parts.getOrNull(3)?.toIntOrNull() ?: 0
+        val avgSilencedX100 = parts.getOrNull(4)?.toIntOrNull() ?: 0
+        val avgCallsX100 = parts.getOrNull(5)?.toIntOrNull() ?: 0
+        return SentinalRustCoreBridge.RustWeeklyShieldMetricsOutcome(
+            totalSilencedNotifications = totalSilenced,
+            totalDeclinedCalls = totalCalls,
+            peakDayIndex = peakIdx,
+            peakDayTotal = peakTotal,
+            averageSilencedPerDay = avgSilencedX100 / 100f,
+            averageCallsPerDay = avgCallsX100 / 100f,
+            executionMicros = executionMicros
+        )
+    }
+
+    fun decodeGamingComparisonFromWire(
+        wirePayload: String,
+        executionMicros: Long = 1L
+    ): SentinalRustCoreBridge.RustGamingComparisonOutcome {
+        val parts = wirePayload.split("|", limit = 7)
+        val thisTotal = parts.getOrNull(0)?.toIntOrNull() ?: 0
+        val lastTotal = parts.getOrNull(1)?.toIntOrNull() ?: 0
+        val deltaMins = parts.getOrNull(2)?.toIntOrNull() ?: 0
+        val deltaPctX100 = parts.getOrNull(3)?.toIntOrNull() ?: 0
+        val peakIdx = parts.getOrNull(4)?.toIntOrNull() ?: -1
+        val peakMins = parts.getOrNull(5)?.toIntOrNull() ?: 0
+        val avgDailyX100 = parts.getOrNull(6)?.toIntOrNull() ?: 0
+        return SentinalRustCoreBridge.RustGamingComparisonOutcome(
+            thisWeekTotalMinutes = thisTotal,
+            lastWeekTotalMinutes = lastTotal,
+            deltaMinutes = deltaMins,
+            deltaPercentage = deltaPctX100 / 100f,
+            peakDayIndex = peakIdx,
+            peakDayMinutes = peakMins,
+            averageDailyMinutesThisWeek = avgDailyX100 / 100f,
+            executionMicros = executionMicros
+        )
+    }
 }
 
 /**
  * Production Android client implementing [RustFocusStateMachineInterface],
- * [RustNotificationClassifierInterface], [RustCallBouncerInterface], and [RustBatterySaverInterface].
+ * [RustNotificationClassifierInterface], [RustCallBouncerInterface],
+ * [RustBatterySaverInterface], and [RustAnalyticsAndSchedulerInterface].
  *
  * Automatically invokes the native C-ABI functions in [SentinalRustJniNative] when
  * `libsentinal_rust_core.so` is loaded, and seamlessly falls back to the 1:1 algebraic
@@ -567,7 +671,8 @@ class SentinalRustEngineClient :
     RustFocusStateMachineInterface,
     RustNotificationClassifierInterface,
     RustCallBouncerInterface,
-    RustBatterySaverInterface {
+    RustBatterySaverInterface,
+    RustAnalyticsAndSchedulerInterface {
 
     val isRunningNativeJni: Boolean
         get() = SentinalRustJniNative.isNativeLibraryLoaded
@@ -898,6 +1003,102 @@ class SentinalRustEngineClient :
             batteryPercent = batteryPercent,
             isCharging = isCharging,
             config = config
+        )
+    }
+
+    override fun aggregateWeeklyShieldMetrics(
+        silencedByDay: IntArray,
+        callsByDay: IntArray
+    ): SentinalRustCoreBridge.RustWeeklyShieldMetricsOutcome {
+        if (SentinalRustJniNative.isNativeLibraryLoaded) {
+            val startNs = System.nanoTime()
+            val nativeRes = runCatching {
+                val wire = SentinalRustJniNative.nativeAggregateWeeklyShieldMetrics(
+                    silencedCsv = silencedByDay.joinToString(","),
+                    callsCsv = callsByDay.joinToString(",")
+                )
+                val elapsedMicros = ((System.nanoTime() - startNs) / 1_000L).coerceAtLeast(1L)
+                SentinalRustJniWireCodec.decodeWeeklyShieldMetricsFromWire(wire, elapsedMicros)
+            }.getOrNull()
+            if (nativeRes != null) return nativeRes
+        }
+
+        return SentinalRustCoreBridge.aggregateWeeklyShieldMetrics(
+            silencedByDay = silencedByDay,
+            callsByDay = callsByDay
+        )
+    }
+
+    override fun aggregateGamingComparison(
+        thisWeekMins: IntArray,
+        lastWeekMins: IntArray
+    ): SentinalRustCoreBridge.RustGamingComparisonOutcome {
+        if (SentinalRustJniNative.isNativeLibraryLoaded) {
+            val startNs = System.nanoTime()
+            val nativeRes = runCatching {
+                val wire = SentinalRustJniNative.nativeAggregateGamingComparison(
+                    thisWeekCsv = thisWeekMins.joinToString(","),
+                    lastWeekCsv = lastWeekMins.joinToString(",")
+                )
+                val elapsedMicros = ((System.nanoTime() - startNs) / 1_000L).coerceAtLeast(1L)
+                SentinalRustJniWireCodec.decodeGamingComparisonFromWire(wire, elapsedMicros)
+            }.getOrNull()
+            if (nativeRes != null) return nativeRes
+        }
+
+        return SentinalRustCoreBridge.aggregateGamingComparisonMetrics(
+            thisWeekMins = thisWeekMins,
+            lastWeekMins = lastWeekMins
+        )
+    }
+
+    override fun computeNextScheduleAlarmOffsetMs(
+        startHour: Int,
+        startMinute: Int,
+        endHour: Int,
+        endMinute: Int,
+        activeDays: Set<Int>,
+        currentDayOfWeek: Int,
+        currentHour: Int,
+        currentMinute: Int,
+        currentSecond: Int,
+        currentMillis: Int,
+        isCurrentlyInWindow: Boolean
+    ): Long? {
+        val mask = SentinalRustJniWireCodec.activeDaysToBitmask(activeDays)
+        if (SentinalRustJniNative.isNativeLibraryLoaded) {
+            val nativeRes = runCatching {
+                SentinalRustJniNative.nativeComputeNextScheduleAlarmOffsetMs(
+                    startHour = startHour,
+                    startMinute = startMinute,
+                    endHour = endHour,
+                    endMinute = endMinute,
+                    activeDaysMask = mask,
+                    currentDayOfWeek = currentDayOfWeek,
+                    currentHour = currentHour,
+                    currentMinute = currentMinute,
+                    currentSecond = currentSecond,
+                    currentMillis = currentMillis,
+                    isCurrentlyInWindow = isCurrentlyInWindow
+                )
+            }.getOrNull()
+            if (nativeRes != null) {
+                return nativeRes.takeIf { it > 0L }
+            }
+        }
+
+        return SentinalRustCoreBridge.computeNextScheduleAlarmOffsetMs(
+            startHour = startHour,
+            startMinute = startMinute,
+            endHour = endHour,
+            endMinute = endMinute,
+            activeDaysMask = mask,
+            currentDayOfWeek = currentDayOfWeek,
+            currentHour = currentHour,
+            currentMinute = currentMinute,
+            currentSecond = currentSecond,
+            currentMillis = currentMillis,
+            isCurrentlyInWindow = isCurrentlyInWindow
         )
     }
 

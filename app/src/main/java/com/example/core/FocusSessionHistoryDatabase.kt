@@ -447,10 +447,8 @@ class FocusSessionHistoryRepository(
                 .mapValues { (_, list) -> list.sumOf { it.durationMinutes } }
 
             val comparisonDays = mutableListOf<DailyGamingComparison>()
-            var sumThisWeek = 0
-            var sumLastWeek = 0
-            var peakDayLabel = "None"
-            var peakDayMins = 0
+            val thisWeekBuckets = IntArray(7)
+            val lastWeekBuckets = IntArray(7)
 
             for (i in 6 downTo 0) {
                 val idx = 6 - i
@@ -475,6 +473,9 @@ class FocusSessionHistoryRepository(
                 val extraLast = extraMinutesByDateKey[keyLast] ?: 0
                 val minsLast = maxOf(roomLast, extraLast)
 
+                thisWeekBuckets[idx] = minsThis
+                lastWeekBuckets[idx] = minsLast
+
                 val dayShort = dayFormat.format(thisWeekCal.time)
                 val dayFullThis = fullFormat.format(thisWeekCal.time)
                 val dayFullLast = fullFormat.format(lastWeekCal.time)
@@ -492,33 +493,22 @@ class FocusSessionHistoryRepository(
                         lastWeekMinutes = minsLast
                     )
                 )
-
-                sumThisWeek += minsThis
-                sumLastWeek += minsLast
-                if (minsThis > peakDayMins) {
-                    peakDayMins = minsThis
-                    peakDayLabel = dayShort
-                }
             }
 
-            val deltaMins = sumThisWeek - sumLastWeek
-            val deltaPct = if (sumLastWeek > 0) {
-                (deltaMins.toFloat() / sumLastWeek.toFloat()) * 100f
-            } else if (sumThisWeek > 0) {
-                100f
-            } else {
-                0f
-            }
+            // Offload 14-day comparison totals, delta %, peak day & average math to Rust Engine 5
+            val rustMetrics = com.example.core.jni.SentinalRustEngineClient.getInstance()
+                .aggregateGamingComparison(thisWeekBuckets, lastWeekBuckets)
+            val peakDayLabel = comparisonDays.getOrNull(rustMetrics.peakDayIndex)?.dayShort ?: "None"
 
             return GamingWeeklyComparisonSummary(
                 days = comparisonDays,
-                thisWeekTotalMinutes = sumThisWeek,
-                lastWeekTotalMinutes = sumLastWeek,
-                deltaMinutes = deltaMins,
-                deltaPercentage = deltaPct,
+                thisWeekTotalMinutes = rustMetrics.thisWeekTotalMinutes,
+                lastWeekTotalMinutes = rustMetrics.lastWeekTotalMinutes,
+                deltaMinutes = rustMetrics.deltaMinutes,
+                deltaPercentage = rustMetrics.deltaPercentage,
                 peakDayThisWeekLabel = peakDayLabel,
-                peakDayThisWeekMinutes = peakDayMins.coerceAtLeast(0),
-                averageDailyMinutesThisWeek = sumThisWeek / 7f
+                peakDayThisWeekMinutes = rustMetrics.peakDayMinutes.coerceAtLeast(0),
+                averageDailyMinutesThisWeek = rustMetrics.averageDailyMinutesThisWeek
             )
         }
 
@@ -541,12 +531,11 @@ class FocusSessionHistoryRepository(
             val sessionsByDayKey = sessions.groupBy { keyFormat.format(Date(it.endTimeMillis)) }
 
             val daysList = mutableListOf<DailyShieldStats>()
-            var sumNotifs = 0
-            var sumCalls = 0
-            var maxTotal = 0
-            var peakDay = "None"
+            val silencedBuckets = IntArray(7)
+            val callsBuckets = IntArray(7)
 
             for (i in 6 downTo 0) {
+                val idx = 6 - i
                 val cal = Calendar.getInstance().apply {
                     timeInMillis = nowMillis
                     add(Calendar.DAY_OF_YEAR, -i)
@@ -561,6 +550,9 @@ class FocusSessionHistoryRepository(
                 val notifs = roomNotifs + (extraNotifsByDateKey[key] ?: 0)
                 val calls = roomCalls + (extraCallsByDateKey[key] ?: 0)
 
+                silencedBuckets[idx] = notifs
+                callsBuckets[idx] = calls
+
                 val dayShort = dayFormat.format(cal.time)
                 val dayFull = fullFormat.format(cal.time)
 
@@ -574,23 +566,20 @@ class FocusSessionHistoryRepository(
                         declinedCalls = calls
                     )
                 )
-
-                sumNotifs += notifs
-                sumCalls += calls
-                val total = notifs + calls
-                if (total > maxTotal) {
-                    maxTotal = total
-                    peakDay = dayShort
-                }
             }
+
+            // Offload 7-day Shield totals, peak day & daily averages to Rust Engine 5
+            val rustMetrics = com.example.core.jni.SentinalRustEngineClient.getInstance()
+                .aggregateWeeklyShieldMetrics(silencedBuckets, callsBuckets)
+            val peakDay = daysList.getOrNull(rustMetrics.peakDayIndex)?.dayShort ?: "None"
 
             return WeeklyShieldSummary(
                 days = daysList,
-                totalSilencedNotifications = sumNotifs,
-                totalDeclinedCalls = sumCalls,
+                totalSilencedNotifications = rustMetrics.totalSilencedNotifications,
+                totalDeclinedCalls = rustMetrics.totalDeclinedCalls,
                 peakDayLabel = peakDay,
-                averageSilencedPerDay = sumNotifs / 7f,
-                averageCallsPerDay = sumCalls / 7f
+                averageSilencedPerDay = rustMetrics.averageSilencedPerDay,
+                averageCallsPerDay = rustMetrics.averageCallsPerDay
             )
         }
     }

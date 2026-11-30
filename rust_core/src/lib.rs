@@ -1,11 +1,13 @@
 //! Sentinal Rust Core Library (`sentinal_rust_core`)
 //!
-//! Exposes the 4 core deterministic engines:
+//! Exposes the 5 core deterministic engines:
 //! 1. `focus_fsm`: Focus State Machine & Schedule Evaluation Engine
 //! 2. `notif_classifier`: Notification Priority Classifier & Focus Rules Engine
 //! 3. `call_bouncer`: Call Bouncer Cooldown & Repeat-Caller Matcher
 //! 4. `battery_saver`: Low-Battery (<20%) Battery Saver & Background Cadence Governor
+//! 5. `analytics_scheduler`: Weekly Analytics & Schedule Alarm Boundary Engine
 
+pub mod analytics_scheduler;
 pub mod battery_saver;
 pub mod call_bouncer;
 pub mod focus_fsm;
@@ -14,6 +16,7 @@ pub mod notif_classifier;
 
 #[cfg(test)]
 mod tests {
+    use super::analytics_scheduler::*;
     use super::battery_saver::*;
     use super::call_bouncer::*;
     use super::focus_fsm::*;
@@ -185,5 +188,32 @@ mod tests {
                 foreground_ticker_ms: BATTERY_SAVER_FOREGROUND_TICK_MS,
             }
         )));
+    }
+
+    #[test]
+    fn test_analytics_and_schedule_alarm_offset() {
+        let shield = aggregate_weekly_shield_metrics(
+            &[10, 14, 22, 8, 12, 18, 25],
+            &[1, 2, 3, 0, 1, 2, 4],
+        );
+        assert_eq!(shield.total_silenced_notifications, 109);
+        assert_eq!(shield.total_declined_calls, 13);
+        assert_eq!(shield.peak_day_index, 6);
+
+        let gaming = aggregate_gaming_comparison_metrics(
+            &[60, 45, 90, 30, 50, 80, 95],
+            &[40, 40, 60, 30, 50, 70, 70],
+        );
+        assert_eq!(gaming.this_week_total_minutes, 450);
+        assert_eq!(gaming.last_week_total_minutes, 360);
+        assert_eq!(gaming.delta_minutes, 90);
+        assert_eq!(gaming.delta_percentage_x100, 2500);
+        assert_eq!(gaming.peak_day_index, 6);
+
+        // Monday (2) at 08:30 -> Work starts at 09:00 on Mon-Fri (mask 0b0111110 = 62) -> 30m = 1_800_000ms
+        let offset = compute_next_schedule_alarm_offset_ms(
+            9, 0, 17, 0, 0b0111110, 2, 8, 30, 0, 0, false,
+        );
+        assert_eq!(offset, Some(1_800_000));
     }
 }

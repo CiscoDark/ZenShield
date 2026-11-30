@@ -19,3 +19,13 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Preserve Rust JNI C-ABI native entrypoints
+-keep class com.example.core.jni.SentinalRustJniNative {
+    public static native <methods>;
+}
+
+# Preserve Moshi reflective/generated JSON digest payload classes
+-keep class com.example.core.GeminiDigestJsonPayload { *; }
+-keep class com.example.core.GeminiRestResponse { *; }
+-keep class com.example.core.SenderDigestGroup { *; }

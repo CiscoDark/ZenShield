@@ -497,6 +497,63 @@ class ExampleUnitTest {
         assertEquals(60_000L, cadenceCmd.scheduleWatcherPollMs)
         assertEquals(5_000L, cadenceCmd.foregroundTickerMs)
     }
+
+    @Test
+    fun rustEngineAnalyticsAndScheduler_computesWeeklyRollupsAndNextAlarmOffset() {
+        val rustClient: com.example.core.jni.RustAnalyticsAndSchedulerInterface =
+            com.example.core.jni.SentinalRustEngineClient.getInstance()
+
+        val shield = rustClient.aggregateWeeklyShieldMetrics(
+            silencedByDay = intArrayOf(10, 14, 22, 8, 12, 18, 25),
+            callsByDay = intArrayOf(1, 2, 3, 0, 1, 2, 4)
+        )
+        assertEquals(109, shield.totalSilencedNotifications)
+        assertEquals(13, shield.totalDeclinedCalls)
+        assertEquals(6, shield.peakDayIndex)
+        assertEquals(29, shield.peakDayTotal)
+
+        val gaming = rustClient.aggregateGamingComparison(
+            thisWeekMins = intArrayOf(60, 45, 90, 30, 50, 80, 95),
+            lastWeekMins = intArrayOf(40, 40, 60, 30, 50, 70, 70)
+        )
+        assertEquals(450, gaming.thisWeekTotalMinutes)
+        assertEquals(360, gaming.lastWeekTotalMinutes)
+        assertEquals(90, gaming.deltaMinutes)
+        assertEquals(25f, gaming.deltaPercentage, 0.01f)
+        assertEquals(6, gaming.peakDayIndex)
+
+        // Monday (2) at 08:30 with Mon-Fri 09:00..17:00 -> next start boundary is exactly 30m (1,800,000ms)
+        val offsetMs = rustClient.computeNextScheduleAlarmOffsetMs(
+            startHour = 9,
+            startMinute = 0,
+            endHour = 17,
+            endMinute = 0,
+            activeDays = com.example.core.FocusSessionState.DEFAULT_WORK_DAYS,
+            currentDayOfWeek = java.util.Calendar.MONDAY,
+            currentHour = 8,
+            currentMinute = 30,
+            currentSecond = 0,
+            currentMillis = 0,
+            isCurrentlyInWindow = false
+        )
+        assertEquals(1_800_000L, offsetMs)
+
+        // Overnight sleep window (22:30..07:00), currently active at 23:00 -> 8h (28,800,000ms) until 07:00 wake-up
+        val overnightEndOffsetMs = rustClient.computeNextScheduleAlarmOffsetMs(
+            startHour = 22,
+            startMinute = 30,
+            endHour = 7,
+            endMinute = 0,
+            activeDays = com.example.core.FocusSessionState.DEFAULT_SLEEP_DAYS,
+            currentDayOfWeek = java.util.Calendar.MONDAY,
+            currentHour = 23,
+            currentMinute = 0,
+            currentSecond = 0,
+            currentMillis = 0,
+            isCurrentlyInWindow = true
+        )
+        assertEquals(28_800_000L, overnightEndOffsetMs)
+    }
 }
 
 

@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatterySaver
@@ -73,6 +74,7 @@ enum class RustEngineModule(
     NOTIF_CLASSIFIER("Notif Classifier", "notif_classifier.rs"),
     CALL_BOUNCER("Call Bouncer", "call_bouncer.rs"),
     BATTERY_SAVER("Battery Saver", "battery_saver.rs"),
+    ANALYTICS_SCHEDULER("Analytics & Alarm", "analytics_scheduler.rs"),
     JNI_BRIDGE("JNI Bridge", "jni_bridge.rs")
 }
 
@@ -389,6 +391,7 @@ fun RustCoreInspectorCard(
                                     RustEngineModule.NOTIF_CLASSIFIER -> Icons.Rounded.Notifications
                                     RustEngineModule.CALL_BOUNCER -> Icons.Rounded.PhoneCallback
                                     RustEngineModule.BATTERY_SAVER -> Icons.Rounded.BatterySaver
+                                    RustEngineModule.ANALYTICS_SCHEDULER -> Icons.Rounded.Analytics
                                     RustEngineModule.JNI_BRIDGE -> Icons.Rounded.Code
                                 },
                                 contentDescription = null,
@@ -746,6 +749,80 @@ fun RustCoreInspectorCard(
                         }
                     }
 
+                    RustEngineModule.ANALYTICS_SCHEDULER -> {
+                        FilledTonalButton(
+                            onClick = {
+                                ExpressiveHaptics.playSpringTap(context)
+                                val res = stateManager.rustAnalyticsScheduler.aggregateWeeklyShieldMetrics(
+                                    silencedByDay = intArrayOf(12, 18, 25, 14, 21, 30, 19),
+                                    callsByDay = intArrayOf(1, 2, 3, 1, 2, 4, 2)
+                                )
+                                lastVectorTitle = "RustAnalyticsAndSchedulerInterface(7-Day Shield)"
+                                lastLatencyMicros = res.executionMicros
+                                lastRustOutput = buildString {
+                                    appendLine("WeeklyShieldMetricsOutcome {")
+                                    appendLine("  total_silenced: ${res.totalSilencedNotifications},")
+                                    appendLine("  total_declined_calls: ${res.totalDeclinedCalls},")
+                                    appendLine("  peak_day_index: ${res.peakDayIndex} (total=${res.peakDayTotal}),")
+                                    appendLine("  avg_silenced_per_day: ${String.format("%.2f", res.averageSilencedPerDay)}")
+                                    append("}")
+                                }
+                            },
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("rust_vector_analytics_weekly")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Run 7-Day Shield Rollup")
+                        }
+
+                        FilledTonalButton(
+                            onClick = {
+                                ExpressiveHaptics.playSpringTap(context)
+                                val offsetMs = stateManager.rustAnalyticsScheduler.computeNextScheduleAlarmOffsetMs(
+                                    startHour = state.workScheduleStartHour,
+                                    startMinute = state.workScheduleStartMinute,
+                                    endHour = state.workScheduleEndHour,
+                                    endMinute = state.workScheduleEndMinute,
+                                    activeDays = state.workScheduleDays,
+                                    currentDayOfWeek = java.util.Calendar.MONDAY,
+                                    currentHour = 8,
+                                    currentMinute = 30,
+                                    currentSecond = 0,
+                                    currentMillis = 0,
+                                    isCurrentlyInWindow = false
+                                )
+                                lastVectorTitle = "compute_next_schedule_alarm_offset_ms(Mon 08:30)"
+                                lastLatencyMicros = 1L
+                                lastRustOutput = buildString {
+                                    appendLine("NextScheduleAlarmBoundary {")
+                                    appendLine("  schedule: \"${String.format("%02d:%02d", state.workScheduleStartHour, state.workScheduleStartMinute)} -> ${String.format("%02d:%02d", state.workScheduleEndHour, state.workScheduleEndMinute)}\",")
+                                    appendLine("  offset_ms: ${offsetMs ?: -1L},")
+                                    appendLine("  offset_minutes: ${(offsetMs ?: 0L) / 60_000L}m")
+                                    append("}")
+                                }
+                            },
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("rust_vector_alarm_offset")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Test Next Alarm Offset")
+                        }
+                    }
+
                     RustEngineModule.JNI_BRIDGE -> {
                         FilledTonalButton(
                             onClick = {
@@ -899,6 +976,7 @@ fun RustCoreInspectorCard(
                     RustEngineModule.NOTIF_CLASSIFIER -> SentinalRustCoreBridge.NOTIF_CLASSIFIER_RS_SNIPPET
                     RustEngineModule.CALL_BOUNCER -> SentinalRustCoreBridge.CALL_BOUNCER_RS_SNIPPET
                     RustEngineModule.BATTERY_SAVER -> SentinalRustCoreBridge.BATTERY_SAVER_RS_SNIPPET
+                    RustEngineModule.ANALYTICS_SCHEDULER -> SentinalRustCoreBridge.ANALYTICS_SCHEDULER_RS_SNIPPET
                     RustEngineModule.JNI_BRIDGE -> SentinalRustEngineClient.JNI_BRIDGE_RS_SNIPPET
                 }
 

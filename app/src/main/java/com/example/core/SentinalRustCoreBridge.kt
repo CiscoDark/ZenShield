@@ -10,11 +10,12 @@ import java.util.Locale
  * 2. `notif_classifier.rs`: Notification Priority Classifier & Global Focus Rules Engine
  * 3. `call_bouncer.rs`: Call Bouncer Cooldown & Repeat-Caller Matcher
  * 4. `battery_saver.rs`: Low-Battery (<20%) Battery Saver & Background Cadence Governor
+ * 5. `analytics_scheduler.rs`: Weekly Analytics & Schedule Alarm Boundary Engine
  */
 object SentinalRustCoreBridge {
 
     const val CRATE_NAME = "sentinal_rust_core"
-    const val CRATE_VERSION = "1.1.0"
+    const val CRATE_VERSION = "1.2.0"
     const val REPEAT_CALLER_WINDOW_MS = 180_000L
     const val AUTO_REPLY_COOLDOWN_MS = 180_000L
     const val OUTGOING_CALL_EXEMPTION_MS = 600_000L
@@ -864,6 +865,157 @@ pub fn evaluate_incoming_call(
 ) -> CallBounceDecision { /* E.164 trailing-9 key + breakthrough + cooldown */ }
 """.trimIndent()
 
+    // =========================================================================
+    // ENGINE 5: WEEKLY ANALYTICS & SCHEDULE ALARM ENGINE (analytics_scheduler.rs)
+    // =========================================================================
+
+    private const val MS_PER_MINUTE = 60_000L
+    private const val MS_PER_DAY = 86_400_000L
+
+    data class RustWeeklyShieldMetricsOutcome(
+        val totalSilencedNotifications: Int,
+        val totalDeclinedCalls: Int,
+        val peakDayIndex: Int,
+        val peakDayTotal: Int,
+        val averageSilencedPerDay: Float,
+        val averageCallsPerDay: Float,
+        val executionMicros: Long = 1L
+    )
+
+    data class RustGamingComparisonOutcome(
+        val thisWeekTotalMinutes: Int,
+        val lastWeekTotalMinutes: Int,
+        val deltaMinutes: Int,
+        val deltaPercentage: Float,
+        val peakDayIndex: Int,
+        val peakDayMinutes: Int,
+        val averageDailyMinutesThisWeek: Float,
+        val executionMicros: Long = 1L
+    )
+
+    fun aggregateWeeklyShieldMetrics(
+        silencedByDay: IntArray,
+        callsByDay: IntArray
+    ): RustWeeklyShieldMetricsOutcome {
+        val startNs = System.nanoTime()
+        var sumNotifs = 0
+        var sumCalls = 0
+        var maxTotal = 0
+        var peakIdx = -1
+
+        val count = minOf(7, silencedByDay.size, callsByDay.size)
+        for (i in 0 until count) {
+            val n = silencedByDay[i].coerceAtLeast(0)
+            val c = callsByDay[i].coerceAtLeast(0)
+            sumNotifs += n
+            sumCalls += c
+            val dayTotal = n + c
+            if (dayTotal > maxTotal) {
+                maxTotal = dayTotal
+                peakIdx = i
+            }
+        }
+
+        val elapsedMicros = ((System.nanoTime() - startNs) / 1_000L).coerceAtLeast(1L)
+        return RustWeeklyShieldMetricsOutcome(
+            totalSilencedNotifications = sumNotifs,
+            totalDeclinedCalls = sumCalls,
+            peakDayIndex = peakIdx,
+            peakDayTotal = maxTotal,
+            averageSilencedPerDay = sumNotifs / 7f,
+            averageCallsPerDay = sumCalls / 7f,
+            executionMicros = elapsedMicros
+        )
+    }
+
+    fun aggregateGamingComparisonMetrics(
+        thisWeekMins: IntArray,
+        lastWeekMins: IntArray
+    ): RustGamingComparisonOutcome {
+        val startNs = System.nanoTime()
+        var sumThis = 0
+        var sumLast = 0
+        var peakMins = 0
+        var peakIdx = -1
+
+        val count = minOf(7, thisWeekMins.size, lastWeekMins.size)
+        for (i in 0 until count) {
+            val cur = thisWeekMins[i].coerceAtLeast(0)
+            val prev = lastWeekMins[i].coerceAtLeast(0)
+            sumThis += cur
+            sumLast += prev
+            if (cur > peakMins) {
+                peakMins = cur
+                peakIdx = i
+            }
+        }
+
+        val deltaMins = sumThis - sumLast
+        val deltaPct = when {
+            sumLast > 0 -> (deltaMins.toFloat() / sumLast.toFloat()) * 100f
+            sumThis > 0 -> 100f
+            else -> 0f
+        }
+
+        val elapsedMicros = ((System.nanoTime() - startNs) / 1_000L).coerceAtLeast(1L)
+        return RustGamingComparisonOutcome(
+            thisWeekTotalMinutes = sumThis,
+            lastWeekTotalMinutes = sumLast,
+            deltaMinutes = deltaMins,
+            deltaPercentage = deltaPct,
+            peakDayIndex = peakIdx,
+            peakDayMinutes = peakMins,
+            averageDailyMinutesThisWeek = sumThis / 7f,
+            executionMicros = elapsedMicros
+        )
+    }
+
+    fun computeNextScheduleAlarmOffsetMs(
+        startHour: Int,
+        startMinute: Int,
+        endHour: Int,
+        endMinute: Int,
+        activeDaysMask: Int,
+        currentDayOfWeek: Int,
+        currentHour: Int,
+        currentMinute: Int,
+        currentSecond: Int,
+        currentMillis: Int,
+        isCurrentlyInWindow: Boolean
+    ): Long? {
+        if (activeDaysMask == 0 || currentDayOfWeek !in 1..7) return null
+        val startMins = startHour.coerceIn(0, 23).toLong() * 60L + startMinute.coerceIn(0, 59).toLong()
+        val endMins = endHour.coerceIn(0, 23).toLong() * 60L + endMinute.coerceIn(0, 59).toLong()
+        if (startMins == endMins) return null
+
+        val nowOfDayMs = currentHour.coerceIn(0, 23).toLong() * 3_600_000L +
+            currentMinute.coerceIn(0, 59).toLong() * MS_PER_MINUTE +
+            currentSecond.coerceIn(0, 59).toLong() * 1_000L +
+            currentMillis.coerceIn(0, 999).toLong()
+
+        if (isCurrentlyInWindow) {
+            val endOfDayMs = endMins * MS_PER_MINUTE
+            val offset = if (endOfDayMs > nowOfDayMs) {
+                endOfDayMs - nowOfDayMs
+            } else {
+                (MS_PER_DAY - nowOfDayMs) + endOfDayMs
+            }
+            return offset.coerceAtLeast(1_000L)
+        }
+
+        val startOfDayMs = startMins * MS_PER_MINUTE
+        for (dayOffset in 0..7L) {
+            val candidateDowIdx = (((currentDayOfWeek - 1) + dayOffset.toInt()) % 7)
+            val dayBit = 1 shl candidateDowIdx
+            if ((activeDaysMask and dayBit) == 0) continue
+            val offsetMs = dayOffset * MS_PER_DAY + (startOfDayMs - nowOfDayMs)
+            if (offsetMs > 1_000L) {
+                return offsetMs
+            }
+        }
+        return null
+    }
+
     val BATTERY_SAVER_RS_SNIPPET = """
 // /rust_core/src/battery_saver.rs
 pub const BATTERY_SAVER_THRESHOLD_PERCENT: u8 = 20;
@@ -882,5 +1034,21 @@ pub fn evaluate_battery_saver_state(
     // battery_percent < 20 && !is_charging -> EnginePowerState::BatterySaver
     // Reduces background polling frequency by 80% (20% cadence scale)
 }
+""".trimIndent()
+
+    val ANALYTICS_SCHEDULER_RS_SNIPPET = """
+// /rust_core/src/analytics_scheduler.rs
+pub fn aggregate_weekly_shield_metrics(
+    silenced_by_day: &[u32; 7], calls_by_day: &[u32; 7],
+) -> WeeklyShieldMetricsOutcome { /* Zero-GC 7-day peak & avg aggregation */ }
+
+pub fn aggregate_gaming_comparison_metrics(
+    this_week_mins: &[u32; 7], last_week_mins: &[u32; 7],
+) -> GamingWeeklyComparisonOutcome { /* 14-day delta % & peak day math */ }
+
+pub fn compute_next_schedule_alarm_offset_ms(
+    start_hour: u8, start_minute: u8, end_hour: u8, end_minute: u8,
+    active_days_mask: u8, current_day_of_week: u8, ...
+) -> Option<i64> { /* Exact next Doze-safe AlarmManager boundary offset */ }
 """.trimIndent()
 }

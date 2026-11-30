@@ -245,8 +245,16 @@ data class FocusSessionState(
     val foregroundTickerIntervalMs: Long = SentinalRustCoreBridge.NORMAL_FOREGROUND_TICK_MS,
     val backgroundFrequencyScalePercent: Int = SentinalRustCoreBridge.NORMAL_FREQUENCY_SCALE_PERCENT,
     val batterySaverReason: String = "Battery at or above 20% — normal background processing cadence",
-    val isBatterySimulationOverride: Boolean = false
+    val isBatterySimulationOverride: Boolean = false,
+    val autoSummarizeMissedOnSessionEnd: Boolean = true,
+    val userGeminiApiKey: String = "",
+    val selectedGeminiModelPreset: GeminiModelPreset = GeminiModelPreset.GEMINI_2_5_FLASH
 ) {
+    val hasUserGeminiApiKey: Boolean
+        get() = userGeminiApiKey.isNotBlank()
+
+    val maskedUserGeminiApiKey: String
+        get() = AiNotificationDigestRepository.maskUserApiKey(userGeminiApiKey)
     companion object {
         val DEFAULT_WORK_DAYS: Set<Int> = setOf(
             java.util.Calendar.MONDAY,
@@ -356,6 +364,12 @@ class FocusStateManager private constructor(context: Context) {
         )
     }
 
+    val aiNotificationDigestRepository: AiNotificationDigestRepository by lazy {
+        AiNotificationDigestRepository(
+            FocusHistoryDatabase.getInstance(appContext).missedNotificationDao()
+        )
+    }
+
     val rustEngineClient: com.example.core.jni.SentinalRustEngineClient =
         com.example.core.jni.SentinalRustEngineClient.getInstance()
 
@@ -369,6 +383,9 @@ class FocusStateManager private constructor(context: Context) {
         get() = rustEngineClient
 
     val rustBatterySaver: com.example.core.jni.RustBatterySaverInterface
+        get() = rustEngineClient
+
+    val rustAnalyticsScheduler: com.example.core.jni.RustAnalyticsAndSchedulerInterface
         get() = rustEngineClient
 
     private val batteryChangedReceiver = object : BroadcastReceiver() {
@@ -512,6 +529,11 @@ class FocusStateManager private constructor(context: Context) {
         val globalRulesEnabled = prefs.getBoolean(KEY_GLOBAL_FOCUS_RULES_ENABLED, true)
         val enforceGlobalStandby = prefs.getBoolean(KEY_ENFORCE_GLOBAL_RULES_STANDBY, false)
         val autoBatterySaver = prefs.getBoolean(KEY_AUTO_BATTERY_SAVER_ENABLED, true)
+        val autoSummarizeMissed = prefs.getBoolean(KEY_AUTO_SUMMARIZE_MISSED, true)
+        val savedGeminiApiKey = prefs.getString(KEY_USER_GEMINI_API_KEY, "") ?: ""
+        val savedGeminiModel = GeminiModelPreset.fromModelIdOrName(
+            prefs.getString(KEY_SELECTED_GEMINI_MODEL, GeminiModelPreset.GEMINI_2_5_FLASH.name)
+        )
         val priorityRules = mutableMapOf<NotificationPriorityLevel, GlobalFocusRuleAction>()
         for (level in NotificationPriorityLevel.values()) {
             val defaultAction = FocusSessionState.DEFAULT_PRIORITY_LEVEL_RULES[level] ?: GlobalFocusRuleAction.MUTE_SILENT
@@ -599,7 +621,10 @@ class FocusStateManager private constructor(context: Context) {
                 categoryPriorityOverrides = categoryPriorities,
                 categorizedNotifications = seedCategorized,
                 categoryInterceptCounts = categoryCounts,
-                autoBatterySaverEnabled = autoBatterySaver
+                autoBatterySaverEnabled = autoBatterySaver,
+                autoSummarizeMissedOnSessionEnd = autoSummarizeMissed,
+                userGeminiApiKey = savedGeminiApiKey,
+                selectedGeminiModelPreset = savedGeminiModel
             )
         }
 
@@ -660,7 +685,10 @@ class FocusStateManager private constructor(context: Context) {
             categoryPriorityOverrides = categoryPriorities,
             categorizedNotifications = seedCategorized,
             categoryInterceptCounts = categoryCounts,
-            autoBatterySaverEnabled = autoBatterySaver
+            autoBatterySaverEnabled = autoBatterySaver,
+            autoSummarizeMissedOnSessionEnd = autoSummarizeMissed,
+            userGeminiApiKey = savedGeminiApiKey,
+            selectedGeminiModelPreset = savedGeminiModel
         )
     }
 
@@ -777,10 +805,10 @@ class FocusStateManager private constructor(context: Context) {
      * Immediately deactivates Focus Shield if a timed session has reached or passed 00:00,
      * guaranteeing the timer never counts into negative numbers.
      */
-    fun checkAndExpireIfNeeded(): Boolean {
+    fun checkAndExpireIfNeeded(nowMillis: Long = System.currentTimeMillis()): Boolean {
         val current = _state.value
         val exp = current.expiresAtMillis
-        if (current.activeProfile != FocusProfile.OFF && exp != null && System.currentTimeMillis() >= exp) {
+        if (current.activeProfile != FocusProfile.OFF && exp != null && nowMillis >= exp) {
             Log.i(TAG, "Focus timer reached 00:00. Auto-deactivating Focus Shield immediately.")
             setProfile(FocusProfile.OFF)
             return true
@@ -2133,27 +2161,24 @@ class FocusStateManager private constructor(context: Context) {
         }
 
         val activeWindow = computeActiveWorkScheduleWindow(nowMillis)
-        val nextTriggerMillis: Long? = if (activeWindow != null) {
+        val nowCal = java.util.Calendar.getInstance().apply { timeInMillis = nowMillis }
+        val offsetMs = rustAnalyticsScheduler.computeNextScheduleAlarmOffsetMs(
+            startHour = s.workScheduleStartHour,
+            startMinute = s.workScheduleStartMinute,
+            endHour = s.workScheduleEndHour,
+            endMinute = s.workScheduleEndMinute,
+            activeDays = s.workScheduleDays,
+            currentDayOfWeek = nowCal.get(java.util.Calendar.DAY_OF_WEEK),
+            currentHour = nowCal.get(java.util.Calendar.HOUR_OF_DAY),
+            currentMinute = nowCal.get(java.util.Calendar.MINUTE),
+            currentSecond = nowCal.get(java.util.Calendar.SECOND),
+            currentMillis = nowCal.get(java.util.Calendar.MILLISECOND),
+            isCurrentlyInWindow = activeWindow != null
+        )
+        val nextTriggerMillis = if (activeWindow != null) {
             activeWindow.second
         } else {
-            // Find next upcoming start time within the next 8 days
-            var earliestStart: Long? = null
-            for (dayOffset in 0..7) {
-                val cal = java.util.Calendar.getInstance().apply {
-                    timeInMillis = nowMillis
-                    add(java.util.Calendar.DAY_OF_YEAR, dayOffset)
-                    set(java.util.Calendar.HOUR_OF_DAY, s.workScheduleStartHour)
-                    set(java.util.Calendar.MINUTE, s.workScheduleStartMinute)
-                    set(java.util.Calendar.SECOND, 0)
-                    set(java.util.Calendar.MILLISECOND, 0)
-                }
-                val dow = cal.get(java.util.Calendar.DAY_OF_WEEK)
-                if (s.workScheduleDays.contains(dow) && cal.timeInMillis > nowMillis + 1000L) {
-                    earliestStart = cal.timeInMillis
-                    break
-                }
-            }
-            earliestStart
+            offsetMs?.let { nowMillis + it }
         }
 
         if (nextTriggerMillis != null) {
@@ -2406,27 +2431,24 @@ class FocusStateManager private constructor(context: Context) {
         }
 
         val activeWindow = computeActiveSleepScheduleWindow(nowMillis)
-        val nextTriggerMillis: Long? = if (activeWindow != null) {
+        val nowCal = java.util.Calendar.getInstance().apply { timeInMillis = nowMillis }
+        val offsetMs = rustAnalyticsScheduler.computeNextScheduleAlarmOffsetMs(
+            startHour = s.sleepScheduleStartHour,
+            startMinute = s.sleepScheduleStartMinute,
+            endHour = s.sleepScheduleEndHour,
+            endMinute = s.sleepScheduleEndMinute,
+            activeDays = s.sleepScheduleDays,
+            currentDayOfWeek = nowCal.get(java.util.Calendar.DAY_OF_WEEK),
+            currentHour = nowCal.get(java.util.Calendar.HOUR_OF_DAY),
+            currentMinute = nowCal.get(java.util.Calendar.MINUTE),
+            currentSecond = nowCal.get(java.util.Calendar.SECOND),
+            currentMillis = nowCal.get(java.util.Calendar.MILLISECOND),
+            isCurrentlyInWindow = activeWindow != null
+        )
+        val nextTriggerMillis = if (activeWindow != null) {
             activeWindow.second
         } else {
-            // Find next upcoming bedtime within the next 8 days
-            var earliestStart: Long? = null
-            for (dayOffset in 0..7) {
-                val cal = java.util.Calendar.getInstance().apply {
-                    timeInMillis = nowMillis
-                    add(java.util.Calendar.DAY_OF_YEAR, dayOffset)
-                    set(java.util.Calendar.HOUR_OF_DAY, s.sleepScheduleStartHour)
-                    set(java.util.Calendar.MINUTE, s.sleepScheduleStartMinute)
-                    set(java.util.Calendar.SECOND, 0)
-                    set(java.util.Calendar.MILLISECOND, 0)
-                }
-                val dow = cal.get(java.util.Calendar.DAY_OF_WEEK)
-                if (s.sleepScheduleDays.contains(dow) && cal.timeInMillis > nowMillis + 1000L) {
-                    earliestStart = cal.timeInMillis
-                    break
-                }
-            }
-            earliestStart
+            offsetMs?.let { nowMillis + it }
         }
 
         if (nextTriggerMillis != null) {
@@ -2694,7 +2716,8 @@ class FocusStateManager private constructor(context: Context) {
 
     fun incrementShieldedNotification(
         sourceApp: String = "Incoming Notification",
-        detail: String = "Silenced & dismissed without auto-reply"
+        detail: String = "Silenced & dismissed without auto-reply",
+        alsoLogToRoom: Boolean = true
     ) {
         val current = _state.value
         val count = current.totalShieldedNotifications + 1
@@ -2723,7 +2746,47 @@ class FocusStateManager private constructor(context: Context) {
         val currentDaily = prefs.getInt(notifsKey, 0) + 1
         prefs.edit().putInt(notifsKey, currentDaily).apply()
         _weeklyStatsFlow.value = calculateWeeklyStats()
+        if (alsoLogToRoom) {
+            scope.launch {
+                runCatching {
+                    aiNotificationDigestRepository.logMissedNotificationOrCall(
+                        focusProfile = current.activeProfile,
+                        sessionStartTimeMillis = current.sessionStartTimeMillis,
+                        appName = sourceApp,
+                        packageName = sourceApp,
+                        senderOrTitle = sourceApp,
+                        messagePreview = detail,
+                        category = NotificationCategory.SOCIAL_AND_COMMUNITY,
+                        priorityLevel = NotificationPriorityLevel.MEDIUM,
+                        appliedAction = GlobalFocusRuleAction.HIDE_COMPLETELY,
+                        isCallBounce = false,
+                        timestampMillis = now
+                    )
+                }
+            }
+        }
         ExpressiveHaptics.playNotificationDismissed(appContext)
+    }
+
+    fun setAutoSummarizeMissedOnSessionEnd(enabled: Boolean) {
+        _state.value = _state.value.copy(autoSummarizeMissedOnSessionEnd = enabled)
+        prefs.edit().putBoolean(KEY_AUTO_SUMMARIZE_MISSED, enabled).apply()
+    }
+
+    fun setUserGeminiApiKey(apiKey: String) {
+        val cleaned = apiKey.trim()
+        _state.value = _state.value.copy(userGeminiApiKey = cleaned)
+        prefs.edit().putString(KEY_USER_GEMINI_API_KEY, cleaned).apply()
+    }
+
+    fun clearUserGeminiApiKey() {
+        _state.value = _state.value.copy(userGeminiApiKey = "")
+        prefs.edit().remove(KEY_USER_GEMINI_API_KEY).apply()
+    }
+
+    fun setSelectedGeminiModelPreset(preset: GeminiModelPreset) {
+        _state.value = _state.value.copy(selectedGeminiModelPreset = preset)
+        prefs.edit().putString(KEY_SELECTED_GEMINI_MODEL, preset.name).apply()
     }
 
     // =========================================================================
@@ -3795,6 +3858,9 @@ class FocusStateManager private constructor(context: Context) {
         private const val KEY_GLOBAL_FOCUS_RULES_ENABLED = "key_global_focus_rules_enabled"
         private const val KEY_ENFORCE_GLOBAL_RULES_STANDBY = "key_enforce_global_rules_standby"
         private const val KEY_AUTO_BATTERY_SAVER_ENABLED = "key_auto_battery_saver_enabled"
+        private const val KEY_AUTO_SUMMARIZE_MISSED = "key_auto_summarize_missed_on_end"
+        private const val KEY_USER_GEMINI_API_KEY = "key_user_gemini_api_key"
+        private const val KEY_SELECTED_GEMINI_MODEL = "key_selected_gemini_model"
         private const val REQUEST_CODE_EXPIRATION_ALARM = 9401
         private const val REQUEST_CODE_WORK_SCHEDULE_ALARM = 9402
         private const val REQUEST_CODE_SLEEP_SCHEDULE_ALARM = 9403

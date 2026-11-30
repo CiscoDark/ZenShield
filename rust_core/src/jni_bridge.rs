@@ -9,6 +9,10 @@
 
 use std::ffi::{c_char, c_void, CStr, CString};
 
+use crate::analytics_scheduler::{
+    aggregate_gaming_comparison_metrics, aggregate_weekly_shield_metrics,
+    compute_next_schedule_alarm_offset_ms,
+};
 use crate::battery_saver::{
     evaluate_battery_saver_state, BatterySaverConfig, EnginePowerState,
 };
@@ -567,5 +571,107 @@ pub unsafe extern "system" fn Java_com_example_core_jni_SentinalRustJniNative_na
         outcome.reason.replace('|', "/")
     );
 
+    rust_to_jstring(env, &wire)
+}
+
+// =============================================================================
+// 7. JNI EXPORT: Next Schedule Alarm Boundary Offset Calculator
+// =============================================================================
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_example_core_jni_SentinalRustJniNative_nativeComputeNextScheduleAlarmOffsetMs(
+    _env: *mut JNIEnv,
+    _class: jclass,
+    start_hour: jint,
+    start_minute: jint,
+    end_hour: jint,
+    end_minute: jint,
+    active_days_mask: jint,
+    current_day_of_week: jint,
+    current_hour: jint,
+    current_minute: jint,
+    current_second: jint,
+    current_millis: jint,
+    is_currently_in_window: jboolean,
+) -> jlong {
+    compute_next_schedule_alarm_offset_ms(
+        start_hour.clamp(0, 23) as u8,
+        start_minute.clamp(0, 59) as u8,
+        end_hour.clamp(0, 23) as u8,
+        end_minute.clamp(0, 59) as u8,
+        (active_days_mask & 0x7F) as u8,
+        current_day_of_week.clamp(1, 7) as u8,
+        current_hour.clamp(0, 23) as u8,
+        current_minute.clamp(0, 59) as u8,
+        current_second.clamp(0, 59) as u8,
+        current_millis.clamp(0, 999) as u16,
+        is_currently_in_window != JNI_FALSE,
+    )
+    .unwrap_or(-1)
+}
+
+// =============================================================================
+// 8. JNI EXPORT: Weekly Shield Analytics Aggregator
+//    Input: pipe/csv strings "n0,n1,n2,n3,n4,n5,n6" and "c0,c1,c2,c3,c4,c5,c6"
+//    Returns: "totalSilenced|totalCalls|peakDayIdx|peakDayTotal|avgSilencedX100|avgCallsX100"
+// =============================================================================
+fn parse_7_u32_csv(raw: &str) -> [u32; 7] {
+    let mut arr = [0u32; 7];
+    for (idx, tok) in raw.split(',').take(7).enumerate() {
+        arr[idx] = tok.trim().parse::<u32>().unwrap_or(0);
+    }
+    arr
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_example_core_jni_SentinalRustJniNative_nativeAggregateWeeklyShieldMetrics(
+    env: *mut JNIEnv,
+    _class: jclass,
+    silenced_csv: jstring,
+    calls_csv: jstring,
+) -> jstring {
+    let silenced_str = jstring_to_rust(env, silenced_csv);
+    let calls_str = jstring_to_rust(env, calls_csv);
+    let silenced = parse_7_u32_csv(&silenced_str);
+    let calls = parse_7_u32_csv(&calls_str);
+    let out = aggregate_weekly_shield_metrics(&silenced, &calls);
+    let wire = format!(
+        "{}|{}|{}|{}|{}|{}",
+        out.total_silenced_notifications,
+        out.total_declined_calls,
+        out.peak_day_index,
+        out.peak_day_total,
+        out.avg_silenced_x100,
+        out.avg_calls_x100
+    );
+    rust_to_jstring(env, &wire)
+}
+
+// =============================================================================
+// 9. JNI EXPORT: 14-Day Gaming Weekly Comparison Aggregator
+//    Input: csv strings "t0..t6" and "l0..l6"
+//    Returns: "thisWeekTotal|lastWeekTotal|deltaMins|deltaPctX100|peakIdx|peakMins|avgDailyX100"
+// =============================================================================
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_example_core_jni_SentinalRustJniNative_nativeAggregateGamingComparison(
+    env: *mut JNIEnv,
+    _class: jclass,
+    this_week_csv: jstring,
+    last_week_csv: jstring,
+) -> jstring {
+    let this_str = jstring_to_rust(env, this_week_csv);
+    let last_str = jstring_to_rust(env, last_week_csv);
+    let this_week = parse_7_u32_csv(&this_str);
+    let last_week = parse_7_u32_csv(&last_str);
+    let out = aggregate_gaming_comparison_metrics(&this_week, &last_week);
+    let wire = format!(
+        "{}|{}|{}|{}|{}|{}|{}",
+        out.this_week_total_minutes,
+        out.last_week_total_minutes,
+        out.delta_minutes,
+        out.delta_percentage_x100,
+        out.peak_day_index,
+        out.peak_day_minutes,
+        out.avg_daily_this_week_x100
+    );
     rust_to_jstring(env, &wire)
 }
