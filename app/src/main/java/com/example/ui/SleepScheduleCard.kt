@@ -399,10 +399,8 @@ fun SleepScheduleCard(
             // 3. Expandable Bedtime, Wake-Up & Day-of-Week Selector
             AnimatedVisibility(
                 visible = isDetailsExpanded,
-                enter = expandVertically(animationSpec = ExpressiveMotion.bouncySpatialSpring()) +
-                    fadeIn(animationSpec = ExpressiveMotion.smoothColorSpring()),
-                exit = shrinkVertically(animationSpec = ExpressiveMotion.snappySpatialSpring()) +
-                    fadeOut(animationSpec = ExpressiveMotion.smoothColorSpring())
+                enter = expressiveBannerEnter(),
+                exit = expressiveBannerExit()
             ) {
                 Column(
                     modifier = Modifier

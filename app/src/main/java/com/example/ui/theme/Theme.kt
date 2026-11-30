@@ -5,6 +5,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -515,6 +516,32 @@ object ExpressiveMotion {
             dampingRatio = damping,
             stiffness = stiffness
         )
+    }
+
+    /**
+     * Custom expressive spring specification for all component entrance and transition states.
+     * Uses [Spring.DampingRatioMediumBouncy] with [Spring.StiffnessLow] at default 1.0x animation
+     * scale, while preserving reduced-motion (`0x`) and live debug scaling overrides.
+     */
+    fun <T> entranceTransitionSpring(): SpringSpec<T> {
+        val scale = effectiveScaleFactor()
+        if (scale <= 0.01f) {
+            return spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = computeScaledStiffness(Spring.StiffnessLow, scale)
+            )
+        }
+        return if (kotlin.math.abs(scale - 1.0f) < 0.001f) {
+            spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessLow
+            )
+        } else {
+            spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = computeScaledStiffness(Spring.StiffnessLow, scale)
+            )
+        }
     }
 
     fun <T> snappySpatialSpring() = run {

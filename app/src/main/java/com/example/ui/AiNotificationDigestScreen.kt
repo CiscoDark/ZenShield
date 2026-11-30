@@ -414,8 +414,8 @@ fun ByokGeminiKeyVaultCard(
             AnimatedVisibility(
                 visible = verificationState is ByokKeyVerificationState.Verified ||
                     verificationState is ByokKeyVerificationState.Invalid,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
+                enter = expressiveBannerEnter(),
+                exit = expressiveBannerExit()
             ) {
                 val isVerified = verificationState is ByokKeyVerificationState.Verified
                 val statusMessage = when (val st = verificationState) {
@@ -675,8 +675,8 @@ fun AiNotificationDigestDashboardCard(
 
             AnimatedVisibility(
                 visible = isByokVaultExpanded,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
+                enter = expressiveBannerEnter(),
+                exit = expressiveBannerExit()
             ) {
                 ByokGeminiKeyVaultCard(
                     stateManager = stateManager,
@@ -856,8 +856,8 @@ fun AiNotificationDigestDashboardCard(
             // Error State Banner
             AnimatedVisibility(
                 visible = digestUiState is AiDigestUiState.Error,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
+                enter = expressiveBannerEnter(),
+                exit = expressiveBannerExit()
             ) {
                 val errorMessage = (digestUiState as? AiDigestUiState.Error)?.message.orEmpty()
                 Surface(

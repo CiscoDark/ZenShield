@@ -485,22 +485,28 @@ fun ZenShieldDashboardScreen(
                         }
                     }
                 ) { innerPadding ->
-                    // Directional spatial slide + fluid spring workspace transition
+                    // Directional spatial slide + custom medium-bouncy low-stiffness spring workspace transition
                     AnimatedContent(
                         targetState = selectedTab,
                         transitionSpec = {
                             val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
                             (slideInHorizontally(
-                                animationSpec = ExpressiveMotion.fluidSpatialSpring()
+                                animationSpec = ExpressiveMotion.entranceTransitionSpring()
                             ) { fullWidth -> direction * (fullWidth / 6) } +
-                                fadeIn(animationSpec = ExpressiveMotion.smoothColorSpring()) +
-                                scaleIn(initialScale = 0.97f, animationSpec = ExpressiveMotion.fluidSpatialSpring()))
+                                fadeIn(animationSpec = ExpressiveMotion.entranceTransitionSpring()) +
+                                scaleIn(
+                                    initialScale = 0.97f,
+                                    animationSpec = ExpressiveMotion.entranceTransitionSpring()
+                                ))
                                 .togetherWith(
                                     slideOutHorizontally(
-                                        animationSpec = ExpressiveMotion.snappySpatialSpring()
+                                        animationSpec = ExpressiveMotion.entranceTransitionSpring()
                                     ) { fullWidth -> -direction * (fullWidth / 7) } +
-                                        fadeOut(animationSpec = ExpressiveMotion.smoothColorSpring()) +
-                                        scaleOut(targetScale = 0.97f, animationSpec = ExpressiveMotion.snappySpatialSpring())
+                                        fadeOut(animationSpec = ExpressiveMotion.entranceTransitionSpring()) +
+                                        scaleOut(
+                                            targetScale = 0.97f,
+                                            animationSpec = ExpressiveMotion.entranceTransitionSpring()
+                                        )
                                 )
                         },
                         modifier = Modifier
@@ -692,11 +698,11 @@ fun RollingTelemetryCounter(
     AnimatedContent(
         targetState = valueText,
         transitionSpec = {
-            (slideInVertically(animationSpec = ExpressiveMotion.bouncySpatialSpring()) { h -> h / 2 } +
-                fadeIn(animationSpec = ExpressiveMotion.smoothColorSpring()))
+            (slideInVertically(animationSpec = ExpressiveMotion.entranceTransitionSpring()) { h -> h / 2 } +
+                fadeIn(animationSpec = ExpressiveMotion.entranceTransitionSpring()))
                 .togetherWith(
-                    slideOutVertically(animationSpec = ExpressiveMotion.snappySpatialSpring()) { h -> -h / 2 } +
-                        fadeOut(animationSpec = ExpressiveMotion.smoothColorSpring())
+                    slideOutVertically(animationSpec = ExpressiveMotion.entranceTransitionSpring()) { h -> -h / 2 } +
+                        fadeOut(animationSpec = ExpressiveMotion.entranceTransitionSpring())
                 )
         },
         modifier = modifier,
@@ -810,11 +816,15 @@ fun LiveAnimatedShieldEmblem(
                 AnimatedContent(
                     targetState = activeProfile,
                     transitionSpec = {
-                        (scaleIn(initialScale = 0.6f, animationSpec = ExpressiveMotion.bouncySpatialSpring()) +
-                            fadeIn(animationSpec = ExpressiveMotion.smoothColorSpring()))
+                        (scaleIn(
+                            initialScale = 0.6f,
+                            animationSpec = ExpressiveMotion.entranceTransitionSpring()
+                        ) + fadeIn(animationSpec = ExpressiveMotion.entranceTransitionSpring()))
                             .togetherWith(
-                                scaleOut(targetScale = 0.6f, animationSpec = ExpressiveMotion.snappySpatialSpring()) +
-                                    fadeOut(animationSpec = ExpressiveMotion.smoothColorSpring())
+                                scaleOut(
+                                    targetScale = 0.6f,
+                                    animationSpec = ExpressiveMotion.entranceTransitionSpring()
+                                ) + fadeOut(animationSpec = ExpressiveMotion.entranceTransitionSpring())
                             )
                     },
                     label = "emblem_icon_morph"
@@ -978,11 +988,11 @@ fun FloatingExpressivePillToolbar(
                             AnimatedVisibility(
                                 visible = isSelected && !(adaptive.isNarrowPhone && adaptive.isLargeFontScale),
                                 enter = expandHorizontally(
-                                    animationSpec = ExpressiveMotion.fluidSpatialSpring()
-                                ) + fadeIn(animationSpec = ExpressiveMotion.smoothColorSpring()),
+                                    animationSpec = ExpressiveMotion.entranceTransitionSpring()
+                                ) + fadeIn(animationSpec = ExpressiveMotion.entranceTransitionSpring()),
                                 exit = shrinkHorizontally(
-                                    animationSpec = ExpressiveMotion.snappySpatialSpring()
-                                ) + fadeOut(animationSpec = ExpressiveMotion.smoothColorSpring())
+                                    animationSpec = ExpressiveMotion.entranceTransitionSpring()
+                                ) + fadeOut(animationSpec = ExpressiveMotion.entranceTransitionSpring())
                             ) {
                                 Text(
                                     text = tab.label,
@@ -1165,8 +1175,10 @@ private fun ShieldCommandCenterTab(
                 )
                 AnimatedVisibility(
                     visible = activeProfile != FocusProfile.OFF,
-                    enter = scaleIn(animationSpec = ExpressiveMotion.bouncySpatialSpring()) + fadeIn(),
-                    exit = scaleOut(animationSpec = ExpressiveMotion.snappySpatialSpring()) + fadeOut()
+                    enter = scaleIn(animationSpec = ExpressiveMotion.entranceTransitionSpring()) +
+                        fadeIn(animationSpec = ExpressiveMotion.entranceTransitionSpring()),
+                    exit = scaleOut(animationSpec = ExpressiveMotion.entranceTransitionSpring()) +
+                        fadeOut(animationSpec = ExpressiveMotion.entranceTransitionSpring())
                 ) {
                     Surface(
                         shape = CircleShape,
@@ -3098,7 +3110,7 @@ fun HeroStatusHeaderCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .animateContentSize(animationSpec = ExpressiveMotion.fluidSpatialSpring())
+                    .animateContentSize(animationSpec = ExpressiveMotion.entranceTransitionSpring())
                     .padding(adaptive.cardPadding),
                 verticalArrangement = Arrangement.spacedBy(if (adaptive.isNarrowPhone) 12.dp else 14.dp)
             ) {
@@ -4117,7 +4129,11 @@ fun VoipAutoReplyCustomizationCard(
                 )
             }
 
-            AnimatedVisibility(visible = state.autoReplyEnabled) {
+            AnimatedVisibility(
+                visible = state.autoReplyEnabled,
+                enter = expressiveBannerEnter(),
+                exit = expressiveBannerExit()
+            ) {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -4326,8 +4342,8 @@ fun ExpandableConfigCard(
 
             AnimatedVisibility(
                 visible = expanded,
-                enter = expandVertically(animationSpec = ExpressiveMotion.bouncySpatialSpring()) + fadeIn(),
-                exit = shrinkVertically(animationSpec = ExpressiveMotion.snappySpatialSpring()) + fadeOut()
+                enter = expressiveBannerEnter(),
+                exit = expressiveBannerExit()
             ) {
                 Column(
                     modifier = Modifier.padding(top = 14.dp),

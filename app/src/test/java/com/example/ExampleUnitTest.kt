@@ -701,6 +701,57 @@ class ExampleUnitTest {
         assertTrue(fluidSpring.dampingRatio in 0.68f..1.0f)
         assertTrue(fluidSpring.stiffness > 0f)
     }
+
+    @Test
+    fun entranceTransitionSpring_usesMediumBouncyLowStiffnessAndRespectsScale() {
+        val originalConfig = com.example.ui.theme.ExpressiveMotion.currentConfig
+        try {
+            com.example.ui.theme.ExpressiveMotion.updateConfig(
+                com.example.ui.theme.AnimationDebugConfig(animationScaleFactor = 1.0f)
+            )
+            val defaultSpec = com.example.ui.theme.ExpressiveMotion.entranceTransitionSpring<Float>()
+            assertEquals(
+                androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+                defaultSpec.dampingRatio,
+                0.0001f
+            )
+            assertEquals(
+                androidx.compose.animation.core.Spring.StiffnessLow,
+                defaultSpec.stiffness,
+                0.0001f
+            )
+
+            // Verify 2.0x debug slow-motion scales stiffness inversely with scale^2 while keeping medium bounce
+            com.example.ui.theme.ExpressiveMotion.updateConfig(
+                com.example.ui.theme.AnimationDebugConfig(animationScaleFactor = 2.0f)
+            )
+            val slowSpec = com.example.ui.theme.ExpressiveMotion.entranceTransitionSpring<Float>()
+            assertEquals(
+                androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+                slowSpec.dampingRatio,
+                0.0001f
+            )
+            assertEquals(
+                androidx.compose.animation.core.Spring.StiffnessLow / 4.0f,
+                slowSpec.stiffness,
+                0.01f
+            )
+
+            // Verify 0.0x reduced-motion snaps immediately without bounce
+            com.example.ui.theme.ExpressiveMotion.updateConfig(
+                com.example.ui.theme.AnimationDebugConfig(animationScaleFactor = 0.0f)
+            )
+            val instantSpec = com.example.ui.theme.ExpressiveMotion.entranceTransitionSpring<Float>()
+            assertEquals(
+                androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+                instantSpec.dampingRatio,
+                0.0001f
+            )
+            assertTrue(instantSpec.stiffness >= 50_000f)
+        } finally {
+            com.example.ui.theme.ExpressiveMotion.updateConfig(originalConfig)
+        }
+    }
 }
 
 

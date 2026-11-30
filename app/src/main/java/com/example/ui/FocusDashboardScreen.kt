@@ -543,7 +543,11 @@ fun HeroFocusCard(
                 }
             }
 
-            AnimatedVisibility(visible = isActive) {
+            AnimatedVisibility(
+                visible = isActive,
+                enter = expressiveBannerEnter(),
+                exit = expressiveBannerExit()
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     HorizontalDivider(
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.15f)
@@ -1333,8 +1337,8 @@ fun HomeScreenWidgetCard(
 
             AnimatedVisibility(
                 visible = pinFeedbackMessage != null,
-                enter = fadeIn(),
-                exit = fadeOut()
+                enter = expressiveBannerEnter(),
+                exit = expressiveBannerExit()
             ) {
                 pinFeedbackMessage?.let { msg ->
                     Text(

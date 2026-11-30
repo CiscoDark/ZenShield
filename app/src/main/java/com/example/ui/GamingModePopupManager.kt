@@ -74,6 +74,7 @@ import com.example.R
 import com.example.core.FocusStateManager
 import com.example.services.ZenShieldForegroundService
 import com.example.ui.theme.ExpressiveHaptics
+import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -547,14 +548,12 @@ fun GamingModeNonInteractiveOverlay(
             visible = prompt != null,
             enter = slideInVertically(
                 initialOffsetY = { -it - 40 },
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            ) + fadeIn(),
+                animationSpec = ExpressiveMotion.entranceTransitionSpring()
+            ) + fadeIn(animationSpec = ExpressiveMotion.entranceTransitionSpring()),
             exit = slideOutVertically(
-                targetOffsetY = { -it - 40 }
-            ) + fadeOut()
+                targetOffsetY = { -it - 40 },
+                animationSpec = ExpressiveMotion.entranceTransitionSpring()
+            ) + fadeOut(animationSpec = ExpressiveMotion.entranceTransitionSpring())
         ) {
             val activePrompt = prompt ?: GamingActivationPromptState(
                 packageName = "com.game.launch",
@@ -703,14 +702,12 @@ fun GamingModeNonInteractiveOverlay(
             visible = prompt == null && banner != null,
             enter = slideInVertically(
                 initialOffsetY = { -it - 40 },
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            ) + fadeIn(),
+                animationSpec = ExpressiveMotion.entranceTransitionSpring()
+            ) + fadeIn(animationSpec = ExpressiveMotion.entranceTransitionSpring()),
             exit = slideOutVertically(
-                targetOffsetY = { -it - 40 }
-            ) + fadeOut()
+                targetOffsetY = { -it - 40 },
+                animationSpec = ExpressiveMotion.entranceTransitionSpring()
+            ) + fadeOut(animationSpec = ExpressiveMotion.entranceTransitionSpring())
         ) {
             val activeBanner = banner ?: GamingPopupBannerState()
 

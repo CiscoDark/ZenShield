@@ -189,8 +189,8 @@ fun GameDetectionCard(
 
             AnimatedVisibility(
                 visible = isExpanded,
-                enter = expandVertically(animationSpec = ExpressiveMotion.bouncySpatialSpring()) + fadeIn(animationSpec = ExpressiveMotion.smoothColorSpring()),
-                exit = shrinkVertically(animationSpec = ExpressiveMotion.snappySpatialSpring()) + fadeOut(animationSpec = ExpressiveMotion.smoothColorSpring())
+                enter = expressiveBannerEnter(),
+                exit = expressiveBannerExit()
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     // 15s Exit Countdown Banner if game was minimized/exited

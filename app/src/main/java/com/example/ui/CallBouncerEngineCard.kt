@@ -611,10 +611,8 @@ fun CallBouncerEngineCard(
 
             AnimatedVisibility(
                 visible = showAdvancedGuards,
-                enter = expandVertically(animationSpec = ExpressiveMotion.bouncySpatialSpring()) +
-                    fadeIn(animationSpec = ExpressiveMotion.smoothColorSpring()),
-                exit = shrinkVertically(animationSpec = ExpressiveMotion.snappySpatialSpring()) +
-                    fadeOut(animationSpec = ExpressiveMotion.smoothColorSpring())
+                enter = expressiveBannerEnter(),
+                exit = expressiveBannerExit()
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))

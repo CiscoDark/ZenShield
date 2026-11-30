@@ -1039,7 +1039,11 @@ fun RustCoreInspectorCard(
             }
 
             // 5. Expandable Portable Rust Crate Source Viewer (/rust_core/src/*.rs)
-            AnimatedVisibility(visible = showRustSource) {
+            AnimatedVisibility(
+                visible = showRustSource,
+                enter = expressiveBannerEnter(),
+                exit = expressiveBannerExit()
+            ) {
                 val rustSourceText = when (selectedModule) {
                     RustEngineModule.FOCUS_FSM -> SentinalRustCoreBridge.FOCUS_FSM_RS_SNIPPET
                     RustEngineModule.NOTIF_CLASSIFIER -> SentinalRustCoreBridge.NOTIF_CLASSIFIER_RS_SNIPPET

@@ -212,13 +212,13 @@ fun Modifier.expressiveEntrance(
             launch {
                 progress.animateTo(
                     targetValue = 1f,
-                    animationSpec = ExpressiveMotion.fluidSpatialSpring()
+                    animationSpec = ExpressiveMotion.entranceTransitionSpring()
                 )
             }
             launch {
                 alpha.animateTo(
                     targetValue = 1f,
-                    animationSpec = ExpressiveMotion.smoothColorSpring()
+                    animationSpec = ExpressiveMotion.entranceTransitionSpring()
                 )
             }
         }
@@ -237,34 +237,52 @@ fun Modifier.expressiveEntrance(
 }
 
 /**
- * Fluid expressive spring transition for full-screen overlays (Cinema Mode, Session History).
+ * Custom medium-bouncy, low-stiffness spring transition for full-screen overlays
+ * (Cinema Mode, Session History).
  */
 fun expressiveOverlayEnter(): EnterTransition =
-    slideInVertically(animationSpec = ExpressiveMotion.fluidSpatialSpring()) { fullHeight ->
+    slideInVertically(animationSpec = ExpressiveMotion.entranceTransitionSpring()) { fullHeight ->
         (fullHeight * 0.08f).toInt()
-    } + fadeIn(animationSpec = ExpressiveMotion.smoothColorSpring()) +
-        scaleIn(initialScale = 0.96f, animationSpec = ExpressiveMotion.fluidSpatialSpring())
+    } + fadeIn(animationSpec = ExpressiveMotion.entranceTransitionSpring()) +
+        scaleIn(initialScale = 0.96f, animationSpec = ExpressiveMotion.entranceTransitionSpring())
 
 fun expressiveOverlayExit(): ExitTransition =
-    slideOutVertically(animationSpec = ExpressiveMotion.snappySpatialSpring()) { fullHeight ->
+    slideOutVertically(animationSpec = ExpressiveMotion.entranceTransitionSpring()) { fullHeight ->
         (fullHeight * 0.06f).toInt()
-    } + fadeOut(animationSpec = ExpressiveMotion.smoothColorSpring()) +
-        scaleOut(targetScale = 0.97f, animationSpec = ExpressiveMotion.snappySpatialSpring())
+    } + fadeOut(animationSpec = ExpressiveMotion.entranceTransitionSpring()) +
+        scaleOut(targetScale = 0.97f, animationSpec = ExpressiveMotion.entranceTransitionSpring())
 
 /**
- * Fluid spring expand/collapse transition for conditional banners and live panels.
+ * Custom medium-bouncy, low-stiffness spring expand/collapse transition for conditional banners,
+ * expandable cards, and live panels.
  */
 fun expressiveBannerEnter(): EnterTransition =
     expandVertically(
-        animationSpec = ExpressiveMotion.fluidSpatialSpring(),
+        animationSpec = ExpressiveMotion.entranceTransitionSpring(),
         expandFrom = Alignment.Top
-    ) + fadeIn(animationSpec = ExpressiveMotion.smoothColorSpring())
+    ) + fadeIn(animationSpec = ExpressiveMotion.entranceTransitionSpring())
 
 fun expressiveBannerExit(): ExitTransition =
     shrinkVertically(
-        animationSpec = ExpressiveMotion.snappySpatialSpring(),
+        animationSpec = ExpressiveMotion.entranceTransitionSpring(),
         shrinkTowards = Alignment.Top
-    ) + fadeOut(animationSpec = ExpressiveMotion.smoothColorSpring())
+    ) + fadeOut(animationSpec = ExpressiveMotion.entranceTransitionSpring())
+
+/**
+ * Custom medium-bouncy, low-stiffness spring scale + fade transition for inline pills, chips,
+ * and countdown badges.
+ */
+fun expressiveScaleFadeEnter(initialScale: Float = 0.88f): EnterTransition =
+    scaleIn(
+        initialScale = initialScale,
+        animationSpec = ExpressiveMotion.entranceTransitionSpring()
+    ) + fadeIn(animationSpec = ExpressiveMotion.entranceTransitionSpring())
+
+fun expressiveScaleFadeExit(targetScale: Float = 0.88f): ExitTransition =
+    scaleOut(
+        targetScale = targetScale,
+        animationSpec = ExpressiveMotion.entranceTransitionSpring()
+    ) + fadeOut(animationSpec = ExpressiveMotion.entranceTransitionSpring())
 
 /**
  * Compact 48dp circular tonal icon button with fluid spring press compression,

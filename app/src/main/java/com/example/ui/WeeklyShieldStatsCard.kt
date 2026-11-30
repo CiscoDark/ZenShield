@@ -413,8 +413,8 @@ fun WeeklyShieldStatsCard(
 
             AnimatedVisibility(
                 visible = isBreakdownExpanded,
-                enter = fadeIn(),
-                exit = fadeOut()
+                enter = expressiveBannerEnter(),
+                exit = expressiveBannerExit()
             ) {
                 val maxDayTotal = (summary.days.maxOfOrNull { it.silencedNotifications + it.declinedCalls } ?: 1).coerceAtLeast(1)
                 Column(

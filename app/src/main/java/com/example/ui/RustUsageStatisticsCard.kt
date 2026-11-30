@@ -118,7 +118,7 @@ fun RustUsageStatisticsCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize(animationSpec = ExpressiveMotion.fluidSpatialSpring())
+            .animateContentSize(animationSpec = ExpressiveMotion.entranceTransitionSpring())
             .testTag("rust_usage_statistics_card"),
         shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(

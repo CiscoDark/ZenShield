@@ -413,10 +413,8 @@ fun NotificationPriorityRulesCard(
 
                 AnimatedVisibility(
                     visible = isCategoryMapperExpanded,
-                    enter = expandVertically(animationSpec = ExpressiveMotion.bouncySpatialSpring()) +
-                        fadeIn(animationSpec = ExpressiveMotion.smoothColorSpring()),
-                    exit = shrinkVertically(animationSpec = ExpressiveMotion.snappySpatialSpring()) +
-                        fadeOut(animationSpec = ExpressiveMotion.smoothColorSpring())
+                    enter = expressiveBannerEnter(),
+                    exit = expressiveBannerExit()
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         NotificationCategory.values().forEach { category ->
@@ -489,10 +487,8 @@ fun NotificationPriorityRulesCard(
 
                 AnimatedVisibility(
                     visible = isLiveStreamExpanded,
-                    enter = expandVertically(animationSpec = ExpressiveMotion.bouncySpatialSpring()) +
-                        fadeIn(animationSpec = ExpressiveMotion.smoothColorSpring()),
-                    exit = shrinkVertically(animationSpec = ExpressiveMotion.snappySpatialSpring()) +
-                        fadeOut(animationSpec = ExpressiveMotion.smoothColorSpring())
+                    enter = expressiveBannerEnter(),
+                    exit = expressiveBannerExit()
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         // Filter Chips Row (All, Hidden, Muted, Allowed)

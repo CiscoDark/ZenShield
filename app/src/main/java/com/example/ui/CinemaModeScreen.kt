@@ -648,7 +648,11 @@ private fun CinemaHeroBannerCard(
                     }
                 }
 
-                AnimatedVisibility(visible = isCinemaActive) {
+                AnimatedVisibility(
+                    visible = isCinemaActive,
+                    enter = expressiveScaleFadeEnter(),
+                    exit = expressiveScaleFadeExit()
+                ) {
                     Text(
                         text = formattedRemaining,
                         style = MaterialTheme.typography.titleMedium,
