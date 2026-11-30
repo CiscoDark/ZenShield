@@ -554,6 +554,99 @@ class ExampleUnitTest {
         )
         assertEquals(28_800_000L, overnightEndOffsetMs)
     }
+
+    @Test
+    fun rustEngineUsageStats_tracksActiveFocusHoursStreakAndJniWireCodec() {
+        val rustClient: com.example.core.jni.RustAppUsageStatsInterface =
+            com.example.core.jni.SentinalRustEngineClient.getInstance()
+
+        rustClient.resetUsageStatistics()
+
+        val dayMs = 86_400_000L
+        val nowMs = 20_000L * dayMs + 3_600_000L
+
+        val initialRecords = listOf(
+            com.example.core.SentinalRustCoreBridge.RustUsageSessionRecord(
+                mode = FocusProfile.WORK,
+                durationMinutes = 90,
+                timestampMs = nowMs - 2 * dayMs,
+                alertsSilenced = 12,
+                callsDeclined = 1
+            ),
+            com.example.core.SentinalRustCoreBridge.RustUsageSessionRecord(
+                mode = FocusProfile.GAMING,
+                durationMinutes = 60,
+                timestampMs = nowMs - dayMs,
+                alertsSilenced = 8,
+                callsDeclined = 2
+            ),
+            com.example.core.SentinalRustCoreBridge.RustUsageSessionRecord(
+                mode = FocusProfile.WORK,
+                durationMinutes = 45,
+                timestampMs = nowMs,
+                alertsSilenced = 5,
+                callsDeclined = 0
+            )
+        )
+
+        val syncedCount = rustClient.syncUsageSessions(initialRecords)
+        assertEquals(3, syncedCount)
+
+        // Record one additional Cinema session today
+        val afterRecordCount = rustClient.recordUsageSession(
+            com.example.core.SentinalRustCoreBridge.RustUsageSessionRecord(
+                mode = FocusProfile.CINEMA,
+                durationMinutes = 120,
+                timestampMs = nowMs,
+                alertsSilenced = 4,
+                callsDeclined = 1
+            )
+        )
+        assertEquals(4, afterRecordCount)
+
+        // Query snapshot including 15 live minutes in WORK mode -> total 330 mins = 5.50 hrs
+        val snapshot = rustClient.getUsageStatisticsSnapshot(
+            nowMs = nowMs,
+            liveActiveMinutes = 15,
+            liveActiveMode = FocusProfile.WORK
+        )
+        assertEquals(330L, snapshot.totalActiveFocusMinutes)
+        assertEquals(5.50, snapshot.activeFocusHours, 0.001)
+        assertEquals(180, snapshot.todayFocusMinutes)
+        assertEquals(4, snapshot.totalSessions)
+        assertEquals(78, snapshot.averageSessionMinutes) // 315 completed / 4
+        assertEquals(120, snapshot.longestSessionMinutes)
+        assertEquals(3, snapshot.currentStreakDays)
+        assertEquals(3, snapshot.activeDaysCount)
+        assertEquals(FocusProfile.WORK, snapshot.topFocusMode) // 90 + 45 + 15 = 150m
+        assertEquals(33L, snapshot.totalDistractionsBlocked) // (12+1)+(8+2)+(5+0)+(4+1)
+        assertEquals(150, snapshot.modeBreakdown.workMinutes)
+        assertEquals(60, snapshot.modeBreakdown.gamingMinutes)
+        assertEquals(120, snapshot.modeBreakdown.cinemaMinutes)
+
+        // Verify JNI wire codec round-trip for session sync & snapshot decoding
+        val sessionsWire = com.example.core.jni.SentinalRustJniWireCodec.encodeUsageSessionsToWire(initialRecords)
+        assertTrue(sessionsWire.contains(";"))
+        val snapshotWire = com.example.core.jni.SentinalRustJniWireCodec.encodeUsageStatsSnapshotToWire(snapshot)
+        val decoded = com.example.core.jni.SentinalRustJniWireCodec.decodeUsageStatsSnapshotFromWire(
+            wirePayload = snapshotWire,
+            executionMicros = snapshot.executionMicros,
+            isNativeJniSource = true
+        )
+        assertEquals(snapshot.totalActiveFocusMinutes, decoded.totalActiveFocusMinutes)
+        assertEquals(snapshot.activeFocusHours, decoded.activeFocusHours, 0.001)
+        assertEquals(snapshot.todayFocusMinutes, decoded.todayFocusMinutes)
+        assertEquals(snapshot.currentStreakDays, decoded.currentStreakDays)
+        assertEquals(snapshot.topFocusMode, decoded.topFocusMode)
+        assertEquals(snapshot.totalDistractionsBlocked, decoded.totalDistractionsBlocked)
+        assertEquals(snapshot.modeBreakdown, decoded.modeBreakdown)
+        assertTrue(decoded.isNativeJniSource)
+
+        rustClient.resetUsageStatistics()
+        val emptySnap = rustClient.getUsageStatisticsSnapshot(nowMs = nowMs)
+        assertEquals(0L, emptySnap.totalActiveFocusMinutes)
+        assertEquals(0.0, emptySnap.activeFocusHours, 0.001)
+    }
 }
 
 

@@ -1,11 +1,12 @@
 //! Sentinal Rust Core Library (`sentinal_rust_core`)
 //!
-//! Exposes the 5 core deterministic engines:
+//! Exposes the 6 core deterministic engines:
 //! 1. `focus_fsm`: Focus State Machine & Schedule Evaluation Engine
 //! 2. `notif_classifier`: Notification Priority Classifier & Focus Rules Engine
 //! 3. `call_bouncer`: Call Bouncer Cooldown & Repeat-Caller Matcher
 //! 4. `battery_saver`: Low-Battery (<20%) Battery Saver & Background Cadence Governor
 //! 5. `analytics_scheduler`: Weekly Analytics & Schedule Alarm Boundary Engine
+//! 6. `usage_stats`: App Usage Statistics & Active Focus Hours Tracker
 
 pub mod analytics_scheduler;
 pub mod battery_saver;
@@ -13,6 +14,7 @@ pub mod call_bouncer;
 pub mod focus_fsm;
 pub mod jni_bridge;
 pub mod notif_classifier;
+pub mod usage_stats;
 
 #[cfg(test)]
 mod tests {
@@ -21,6 +23,7 @@ mod tests {
     use super::call_bouncer::*;
     use super::focus_fsm::*;
     use super::notif_classifier::*;
+    use super::usage_stats::*;
 
     #[test]
     fn test_manual_turn_off_suppresses_game_until_exit() {
@@ -215,5 +218,42 @@ mod tests {
             9, 0, 17, 0, 0b0111110, 2, 8, 30, 0, 0, false,
         );
         assert_eq!(offset, Some(1_800_000));
+    }
+
+    #[test]
+    fn test_usage_stats_active_focus_hours_and_streak() {
+        let day_ms: i64 = 86_400_000;
+        let now_ms: i64 = 20_000 * day_ms + 36_000_000;
+        let mut tracker = UsageStatsTracker::new();
+        tracker.record_session(UsageSessionRecord {
+            mode_ordinal: 3, // Work
+            duration_minutes: 90,
+            timestamp_ms: now_ms,
+            alerts_silenced: 18,
+            calls_declined: 2,
+        });
+        tracker.record_session(UsageSessionRecord {
+            mode_ordinal: 2, // Gaming
+            duration_minutes: 60,
+            timestamp_ms: now_ms - day_ms,
+            alerts_silenced: 12,
+            calls_declined: 1,
+        });
+        tracker.record_session(UsageSessionRecord {
+            mode_ordinal: 3, // Work
+            duration_minutes: 30,
+            timestamp_ms: now_ms - 2 * day_ms,
+            alerts_silenced: 6,
+            calls_declined: 0,
+        });
+
+        let snap = tracker.snapshot(now_ms, 30, 3);
+        assert_eq!(snap.total_active_focus_minutes, 210); // 180 completed + 30 live
+        assert_eq!(snap.active_focus_hours_x100, 350); // 3.50 hours
+        assert_eq!(snap.today_focus_minutes, 120); // 90 + 30 live
+        assert_eq!(snap.total_sessions, 3);
+        assert_eq!(snap.current_streak_days, 3);
+        assert_eq!(snap.top_focus_mode_ordinal, 3); // Work (150m vs Gaming 60m)
+        assert_eq!(snap.total_distractions_blocked, 39);
     }
 }

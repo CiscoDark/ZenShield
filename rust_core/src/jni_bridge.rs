@@ -27,6 +27,9 @@ use crate::notif_classifier::{
     classify_and_evaluate_notification, FocusRuleAction, NotificationCategory, PriorityLevel,
     PriorityRuleTable,
 };
+use crate::usage_stats::{
+    format_snapshot_wire, global_usage_tracker, parse_sessions_wire, UsageSessionRecord,
+};
 
 // Minimal JNI C-ABI type definitions compatible with Android NDK <jni.h>
 pub type jint = i32;
@@ -674,4 +677,78 @@ pub unsafe extern "system" fn Java_com_example_core_jni_SentinalRustJniNative_na
         out.avg_daily_this_week_x100
     );
     rust_to_jstring(env, &wire)
+}
+
+// =============================================================================
+// 10. JNI EXPORTS: App Usage Statistics & Active Focus Hours Tracker
+//     - nativeSyncUsageSessions(sessionsWire: String): Int
+//     - nativeRecordUsageSession(modeOrd, durationMins, timestampMs, alerts, calls): Int
+//     - nativeGetUsageStatisticsSnapshot(nowMs, liveActiveMinutes, liveActiveModeOrd): String
+//     - nativeResetUsageStatistics(): Unit
+// =============================================================================
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_example_core_jni_SentinalRustJniNative_nativeSyncUsageSessions(
+    env: *mut JNIEnv,
+    _class: jclass,
+    sessions_wire: jstring,
+) -> jint {
+    let raw = jstring_to_rust(env, sessions_wire);
+    let parsed = parse_sessions_wire(&raw);
+    match global_usage_tracker().lock() {
+        Ok(mut guard) => guard.replace_all_sessions(parsed) as jint,
+        Err(_) => 0,
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_example_core_jni_SentinalRustJniNative_nativeRecordUsageSession(
+    _env: *mut JNIEnv,
+    _class: jclass,
+    mode_ordinal: jint,
+    duration_minutes: jint,
+    timestamp_ms: jlong,
+    alerts_silenced: jint,
+    calls_declined: jint,
+) -> jint {
+    let record = UsageSessionRecord {
+        mode_ordinal: mode_ordinal.clamp(0, 5) as u8,
+        duration_minutes: duration_minutes.max(0) as u32,
+        timestamp_ms,
+        alerts_silenced: alerts_silenced.max(0) as u32,
+        calls_declined: calls_declined.max(0) as u32,
+    };
+    match global_usage_tracker().lock() {
+        Ok(mut guard) => guard.record_session(record) as jint,
+        Err(_) => 0,
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_example_core_jni_SentinalRustJniNative_nativeGetUsageStatisticsSnapshot(
+    env: *mut JNIEnv,
+    _class: jclass,
+    now_ms: jlong,
+    live_active_minutes: jint,
+    live_active_mode_ordinal: jint,
+) -> jstring {
+    let snapshot = match global_usage_tracker().lock() {
+        Ok(guard) => guard.snapshot(
+            now_ms,
+            live_active_minutes.max(0) as u32,
+            live_active_mode_ordinal.clamp(0, 5) as u8,
+        ),
+        Err(_) => Default::default(),
+    };
+    let wire = format_snapshot_wire(&snapshot);
+    rust_to_jstring(env, &wire)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_example_core_jni_SentinalRustJniNative_nativeResetUsageStatistics(
+    _env: *mut JNIEnv,
+    _class: jclass,
+) {
+    if let Ok(mut guard) = global_usage_tracker().lock() {
+        guard.clear();
+    }
 }

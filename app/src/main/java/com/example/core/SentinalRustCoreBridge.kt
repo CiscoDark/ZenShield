@@ -11,11 +11,12 @@ import java.util.Locale
  * 3. `call_bouncer.rs`: Call Bouncer Cooldown & Repeat-Caller Matcher
  * 4. `battery_saver.rs`: Low-Battery (<20%) Battery Saver & Background Cadence Governor
  * 5. `analytics_scheduler.rs`: Weekly Analytics & Schedule Alarm Boundary Engine
+ * 6. `usage_stats.rs`: App Usage Statistics & Active Focus Hours Tracker
  */
 object SentinalRustCoreBridge {
 
     const val CRATE_NAME = "sentinal_rust_core"
-    const val CRATE_VERSION = "1.2.0"
+    const val CRATE_VERSION = "1.3.0"
     const val REPEAT_CALLER_WINDOW_MS = 180_000L
     const val AUTO_REPLY_COOLDOWN_MS = 180_000L
     const val OUTGOING_CALL_EXEMPTION_MS = 600_000L
@@ -1036,6 +1037,212 @@ pub fn evaluate_battery_saver_state(
 }
 """.trimIndent()
 
+    // =========================================================================
+    // ENGINE 6: APP USAGE STATISTICS & ACTIVE FOCUS HOURS (usage_stats.rs)
+    // =========================================================================
+
+    data class RustUsageSessionRecord(
+        val mode: FocusProfile,
+        val durationMinutes: Int,
+        val timestampMs: Long,
+        val alertsSilenced: Int = 0,
+        val callsDeclined: Int = 0
+    )
+
+    data class RustModeUsageBreakdown(
+        val dndMinutes: Int = 0,
+        val gamingMinutes: Int = 0,
+        val workMinutes: Int = 0,
+        val sleepMinutes: Int = 0,
+        val cinemaMinutes: Int = 0
+    ) {
+        fun minutesFor(profile: FocusProfile): Int = when (profile) {
+            FocusProfile.DO_NOT_DISTURB -> dndMinutes
+            FocusProfile.GAMING -> gamingMinutes
+            FocusProfile.WORK -> workMinutes
+            FocusProfile.SLEEP -> sleepMinutes
+            FocusProfile.CINEMA -> cinemaMinutes
+            FocusProfile.OFF -> 0
+        }
+
+        fun topProfile(): FocusProfile {
+            val entries = listOf(
+                FocusProfile.DO_NOT_DISTURB to dndMinutes,
+                FocusProfile.GAMING to gamingMinutes,
+                FocusProfile.WORK to workMinutes,
+                FocusProfile.SLEEP to sleepMinutes,
+                FocusProfile.CINEMA to cinemaMinutes
+            )
+            val best = entries.maxByOrNull { it.second }
+            return if (best != null && best.second > 0) best.first else FocusProfile.OFF
+        }
+    }
+
+    data class RustAppUsageStatsSnapshot(
+        val totalActiveFocusMinutes: Long = 0L,
+        val activeFocusHours: Double = 0.0,
+        val todayFocusMinutes: Int = 0,
+        val totalSessions: Int = 0,
+        val averageSessionMinutes: Int = 0,
+        val longestSessionMinutes: Int = 0,
+        val currentStreakDays: Int = 0,
+        val activeDaysCount: Int = 0,
+        val topFocusMode: FocusProfile = FocusProfile.OFF,
+        val totalDistractionsBlocked: Long = 0L,
+        val modeBreakdown: RustModeUsageBreakdown = RustModeUsageBreakdown(),
+        val executionMicros: Long = 1L,
+        val isNativeJniSource: Boolean = false
+    )
+
+    private val usageSessionsLock = Any()
+    private val usageSessionsStore = mutableListOf<RustUsageSessionRecord>()
+
+    fun syncUsageSessions(records: List<RustUsageSessionRecord>): Int {
+        synchronized(usageSessionsLock) {
+            usageSessionsStore.clear()
+            for (rec in records) {
+                if (rec.mode != FocusProfile.OFF && rec.durationMinutes > 0) {
+                    usageSessionsStore.add(rec)
+                }
+            }
+            return usageSessionsStore.size
+        }
+    }
+
+    fun recordUsageSession(record: RustUsageSessionRecord): Int {
+        synchronized(usageSessionsLock) {
+            if (record.mode != FocusProfile.OFF && record.durationMinutes > 0) {
+                usageSessionsStore.add(record)
+            }
+            return usageSessionsStore.size
+        }
+    }
+
+    fun resetUsageStatistics() {
+        synchronized(usageSessionsLock) {
+            usageSessionsStore.clear()
+        }
+    }
+
+    fun getUsageStatisticsSnapshot(
+        nowMs: Long = System.currentTimeMillis(),
+        liveActiveMinutes: Int = 0,
+        liveActiveMode: FocusProfile = FocusProfile.OFF
+    ): RustAppUsageStatsSnapshot {
+        val snapshotCopy = synchronized(usageSessionsLock) { usageSessionsStore.toList() }
+        return computeUsageStatistics(
+            records = snapshotCopy,
+            nowMs = nowMs,
+            liveActiveMinutes = liveActiveMinutes,
+            liveActiveMode = liveActiveMode
+        )
+    }
+
+    fun computeUsageStatistics(
+        records: List<RustUsageSessionRecord>,
+        nowMs: Long = System.currentTimeMillis(),
+        liveActiveMinutes: Int = 0,
+        liveActiveMode: FocusProfile = FocusProfile.OFF
+    ): RustAppUsageStatsSnapshot {
+        val startNs = System.nanoTime()
+        val todayDay = Math.floorDiv(nowMs, MS_PER_DAY)
+
+        var totalMins = 0L
+        var todayMins = 0
+        var totalSessions = 0
+        var longestMins = 0
+        var totalBlocked = 0L
+        var dndMins = 0
+        var gamingMins = 0
+        var workMins = 0
+        var sleepMins = 0
+        var cinemaMins = 0
+        val activeDays = HashSet<Long>()
+
+        for (rec in records) {
+            if (rec.mode == FocusProfile.OFF || rec.durationMinutes <= 0) continue
+            totalSessions++
+            totalMins += rec.durationMinutes.toLong()
+            if (rec.durationMinutes > longestMins) longestMins = rec.durationMinutes
+            val recDay = Math.floorDiv(rec.timestampMs, MS_PER_DAY)
+            activeDays.add(recDay)
+            if (recDay == todayDay) {
+                todayMins += rec.durationMinutes
+            }
+            when (rec.mode) {
+                FocusProfile.DO_NOT_DISTURB -> dndMins += rec.durationMinutes
+                FocusProfile.GAMING -> gamingMins += rec.durationMinutes
+                FocusProfile.WORK -> workMins += rec.durationMinutes
+                FocusProfile.SLEEP -> sleepMins += rec.durationMinutes
+                FocusProfile.CINEMA -> cinemaMins += rec.durationMinutes
+                FocusProfile.OFF -> {}
+            }
+            totalBlocked += rec.alertsSilenced.coerceAtLeast(0).toLong() +
+                rec.callsDeclined.coerceAtLeast(0).toLong()
+        }
+
+        val safeLiveMins = liveActiveMinutes.coerceAtLeast(0)
+        if (safeLiveMins > 0 && liveActiveMode != FocusProfile.OFF) {
+            totalMins += safeLiveMins.toLong()
+            todayMins += safeLiveMins
+            if (safeLiveMins > longestMins) longestMins = safeLiveMins
+            activeDays.add(todayDay)
+            when (liveActiveMode) {
+                FocusProfile.DO_NOT_DISTURB -> dndMins += safeLiveMins
+                FocusProfile.GAMING -> gamingMins += safeLiveMins
+                FocusProfile.WORK -> workMins += safeLiveMins
+                FocusProfile.SLEEP -> sleepMins += safeLiveMins
+                FocusProfile.CINEMA -> cinemaMins += safeLiveMins
+                FocusProfile.OFF -> {}
+            }
+        }
+
+        var streak = 0
+        var cursor: Long? = when {
+            activeDays.contains(todayDay) -> todayDay
+            activeDays.contains(todayDay - 1L) -> todayDay - 1L
+            else -> null
+        }
+        while (cursor != null && activeDays.contains(cursor)) {
+            streak++
+            cursor -= 1L
+        }
+
+        val completedMins = (totalMins - if (liveActiveMode != FocusProfile.OFF) safeLiveMins.toLong() else 0L)
+            .coerceAtLeast(0L)
+        val avgSessionMins = when {
+            totalSessions > 0 -> (completedMins / totalSessions.toLong()).toInt()
+            safeLiveMins > 0 -> safeLiveMins
+            else -> 0
+        }
+
+        val breakdown = RustModeUsageBreakdown(
+            dndMinutes = dndMins,
+            gamingMinutes = gamingMins,
+            workMinutes = workMins,
+            sleepMinutes = sleepMins,
+            cinemaMinutes = cinemaMins
+        )
+        val hoursX100 = (totalMins * 100L) / 60L
+        val elapsedMicros = ((System.nanoTime() - startNs) / 1_000L).coerceAtLeast(1L)
+
+        return RustAppUsageStatsSnapshot(
+            totalActiveFocusMinutes = totalMins,
+            activeFocusHours = hoursX100 / 100.0,
+            todayFocusMinutes = todayMins,
+            totalSessions = totalSessions,
+            averageSessionMinutes = avgSessionMins,
+            longestSessionMinutes = longestMins,
+            currentStreakDays = streak,
+            activeDaysCount = activeDays.size,
+            topFocusMode = breakdown.topProfile(),
+            totalDistractionsBlocked = totalBlocked,
+            modeBreakdown = breakdown,
+            executionMicros = elapsedMicros,
+            isNativeJniSource = false
+        )
+    }
+
     val ANALYTICS_SCHEDULER_RS_SNIPPET = """
 // /rust_core/src/analytics_scheduler.rs
 pub fn aggregate_weekly_shield_metrics(
@@ -1050,5 +1257,21 @@ pub fn compute_next_schedule_alarm_offset_ms(
     start_hour: u8, start_minute: u8, end_hour: u8, end_minute: u8,
     active_days_mask: u8, current_day_of_week: u8, ...
 ) -> Option<i64> { /* Exact next Doze-safe AlarmManager boundary offset */ }
+""".trimIndent()
+
+    val USAGE_STATS_RS_SNIPPET = """
+// /rust_core/src/usage_stats.rs
+pub struct UsageStatsTracker { sessions: Vec<UsageSessionRecord> }
+
+pub fn compute_usage_statistics(
+    records: &[UsageSessionRecord],
+    now_ms: i64,
+    live_active_minutes: u32,
+    live_active_mode_ordinal: u8,
+) -> AppUsageStatsSnapshot {
+    // Computes active_focus_hours_x100, today_focus_minutes,
+    // current_streak_days, longest/avg session, per-mode breakdown,
+    // and total_distractions_blocked -> JNI wire payload for Compose UI
+}
 """.trimIndent()
 }

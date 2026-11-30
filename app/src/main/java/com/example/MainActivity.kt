@@ -177,6 +177,7 @@ import com.example.ui.HomeScreenWidgetCard
 import com.example.ui.NotificationPriorityRulesCard
 import com.example.ui.QuickSettingsTilesCard
 import com.example.ui.RustCoreInspectorCard
+import com.example.ui.RustUsageStatisticsCard
 import com.example.ui.SleepScheduleCard
 import com.example.ui.WeeklyShieldStatsCard
 import com.example.ui.WorkScheduleCard
@@ -2238,6 +2239,11 @@ private fun AnalyticsTelemetryTab(
         contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // 0. Rust Core Usage Statistics (Active Focus Hours via JNI Bridge)
+        item(key = "analytics_rust_usage_statistics") {
+            RustUsageStatisticsCard(stateManager = stateManager)
+        }
+
         // 0a. Focus Session History (Room Database + Recharts-inspired Bar & Line Chart)
         item(key = "analytics_focus_session_history") {
             FocusSessionHistoryDashboardCard(

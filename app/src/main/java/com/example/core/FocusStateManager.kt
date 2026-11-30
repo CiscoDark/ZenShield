@@ -358,6 +358,9 @@ class FocusStateManager private constructor(context: Context) {
     private val _gamingWeeklyComparisonFlow = MutableStateFlow(calculateGamingWeeklyComparison(emptyList()))
     val gamingWeeklyComparisonFlow: StateFlow<GamingWeeklyComparisonSummary> = _gamingWeeklyComparisonFlow.asStateFlow()
 
+    private val _rustUsageStatsFlow = MutableStateFlow(SentinalRustCoreBridge.RustAppUsageStatsSnapshot())
+    val rustUsageStatsFlow: StateFlow<SentinalRustCoreBridge.RustAppUsageStatsSnapshot> = _rustUsageStatsFlow.asStateFlow()
+
     val focusHistoryRepository: FocusSessionHistoryRepository by lazy {
         FocusSessionHistoryRepository(
             FocusHistoryDatabase.getInstance(appContext).focusSessionHistoryDao()
@@ -388,6 +391,49 @@ class FocusStateManager private constructor(context: Context) {
     val rustAnalyticsScheduler: com.example.core.jni.RustAnalyticsAndSchedulerInterface
         get() = rustEngineClient
 
+    val rustUsageStats: com.example.core.jni.RustAppUsageStatsInterface
+        get() = rustEngineClient
+
+    /**
+     * Synchronizes persisted Room focus sessions and any currently live focus session
+     * into the Rust `usage_stats` core module via JNI, updating [rustUsageStatsFlow].
+     */
+    fun refreshRustUsageStatistics(
+        roomSessions: List<FocusSessionHistoryEntity> = latestRoomSessions,
+        nowMs: Long = System.currentTimeMillis()
+    ): SentinalRustCoreBridge.RustAppUsageStatsSnapshot {
+        val records = roomSessions.map { entity ->
+            SentinalRustCoreBridge.RustUsageSessionRecord(
+                mode = FocusProfile.fromId(entity.profileId),
+                durationMinutes = entity.durationMinutes,
+                timestampMs = entity.endTimeMillis,
+                alertsSilenced = entity.alertsSilenced,
+                callsDeclined = entity.callsDeclined
+            )
+        }
+        rustUsageStats.syncUsageSessions(records)
+
+        val currentState = _state.value
+        val liveActiveMinutes = if (
+            currentState.activeProfile != FocusProfile.OFF &&
+            currentState.sessionStartTimeMillis != null
+        ) {
+            ((nowMs - currentState.sessionStartTimeMillis) / 60_000L)
+                .toInt()
+                .coerceAtLeast(1)
+        } else {
+            0
+        }
+
+        val snapshot = rustUsageStats.getUsageStatisticsSnapshot(
+            nowMs = nowMs,
+            liveActiveMinutes = liveActiveMinutes,
+            liveActiveMode = currentState.activeProfile
+        )
+        _rustUsageStatsFlow.value = snapshot
+        return snapshot
+    }
+
     private val batteryChangedReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent == null || _state.value.isBatterySimulationOverride) return
@@ -414,6 +460,7 @@ class FocusStateManager private constructor(context: Context) {
                     latestRoomSessions = roomSessions
                     _weeklyStatsFlow.value = calculateWeeklyStats(roomSessions)
                     _gamingWeeklyComparisonFlow.value = calculateGamingWeeklyComparison(roomSessions)
+                    refreshRustUsageStatistics(roomSessions)
                 }
             }
         }
@@ -423,6 +470,7 @@ class FocusStateManager private constructor(context: Context) {
                     _activeProfileFlow.value = sessionState.activeProfile
                 }
                 _gamingWeeklyComparisonFlow.value = calculateGamingWeeklyComparison(latestRoomSessions)
+                refreshRustUsageStatistics(latestRoomSessions)
             }
         }
         // Always reset test and breakthrough caches on startup so users never need to clear data

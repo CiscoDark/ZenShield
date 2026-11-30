@@ -139,6 +139,30 @@ object SentinalRustJniNative {
         thisWeekCsv: String,
         lastWeekCsv: String
     ): String
+
+    @JvmStatic
+    external fun nativeSyncUsageSessions(
+        sessionsWire: String
+    ): Int
+
+    @JvmStatic
+    external fun nativeRecordUsageSession(
+        modeOrdinal: Int,
+        durationMinutes: Int,
+        timestampMs: Long,
+        alertsSilenced: Int,
+        callsDeclined: Int
+    ): Int
+
+    @JvmStatic
+    external fun nativeGetUsageStatisticsSnapshot(
+        nowMs: Long,
+        liveActiveMinutes: Int,
+        liveActiveModeOrdinal: Int
+    ): String
+
+    @JvmStatic
+    external fun nativeResetUsageStatistics()
 }
 
 /**
@@ -244,6 +268,24 @@ interface RustAnalyticsAndSchedulerInterface {
         currentMillis: Int,
         isCurrentlyInWindow: Boolean
     ): Long?
+}
+
+/**
+ * Kotlin interface exposing the Rust-based App Usage Statistics & Active Focus Hours Tracker
+ * (`usage_stats.rs`) to Android services and Jetpack Compose UI.
+ */
+interface RustAppUsageStatsInterface {
+    fun syncUsageSessions(records: List<SentinalRustCoreBridge.RustUsageSessionRecord>): Int
+
+    fun recordUsageSession(record: SentinalRustCoreBridge.RustUsageSessionRecord): Int
+
+    fun getUsageStatisticsSnapshot(
+        nowMs: Long = System.currentTimeMillis(),
+        liveActiveMinutes: Int = 0,
+        liveActiveMode: FocusProfile = FocusProfile.OFF
+    ): SentinalRustCoreBridge.RustAppUsageStatsSnapshot
+
+    fun resetUsageStatistics()
 }
 
 /**
@@ -656,12 +698,107 @@ object SentinalRustJniWireCodec {
             executionMicros = executionMicros
         )
     }
+
+    /**
+     * Encodes session records into semicolon-delimited wire rows for `nativeSyncUsageSessions`:
+     * `"modeOrd,durationMins,timestampMs,alertsSilenced,callsDeclined;..."`
+     */
+    fun encodeUsageSessionsToWire(
+        records: List<SentinalRustCoreBridge.RustUsageSessionRecord>
+    ): String {
+        return records.joinToString(";") { rec ->
+            listOf(
+                focusProfileToOrdinal(rec.mode).toString(),
+                rec.durationMinutes.coerceAtLeast(0).toString(),
+                rec.timestampMs.toString(),
+                rec.alertsSilenced.coerceAtLeast(0).toString(),
+                rec.callsDeclined.coerceAtLeast(0).toString()
+            ).joinToString(",")
+        }
+    }
+
+    /**
+     * Encodes a [SentinalRustCoreBridge.RustAppUsageStatsSnapshot] into the exact pipe-delimited
+     * JNI wire format emitted by `nativeGetUsageStatisticsSnapshot`.
+     */
+    fun encodeUsageStatsSnapshotToWire(
+        snapshot: SentinalRustCoreBridge.RustAppUsageStatsSnapshot
+    ): String {
+        val hoursX100 = (snapshot.totalActiveFocusMinutes * 100L) / 60L
+        return listOf(
+            snapshot.totalActiveFocusMinutes.toString(),
+            hoursX100.toString(),
+            snapshot.todayFocusMinutes.toString(),
+            snapshot.totalSessions.toString(),
+            snapshot.averageSessionMinutes.toString(),
+            snapshot.longestSessionMinutes.toString(),
+            snapshot.currentStreakDays.toString(),
+            snapshot.activeDaysCount.toString(),
+            focusProfileToOrdinal(snapshot.topFocusMode).toString(),
+            snapshot.totalDistractionsBlocked.toString(),
+            snapshot.modeBreakdown.dndMinutes.toString(),
+            snapshot.modeBreakdown.gamingMinutes.toString(),
+            snapshot.modeBreakdown.workMinutes.toString(),
+            snapshot.modeBreakdown.sleepMinutes.toString(),
+            snapshot.modeBreakdown.cinemaMinutes.toString()
+        ).joinToString("|")
+    }
+
+    /**
+     * Decodes the pipe-delimited JNI wire string from `nativeGetUsageStatisticsSnapshot`
+     * into a typed [SentinalRustCoreBridge.RustAppUsageStatsSnapshot] for the Compose UI.
+     */
+    fun decodeUsageStatsSnapshotFromWire(
+        wirePayload: String,
+        executionMicros: Long = 1L,
+        isNativeJniSource: Boolean = false
+    ): SentinalRustCoreBridge.RustAppUsageStatsSnapshot {
+        val parts = wirePayload.split("|", limit = 15)
+        val totalMins = parts.getOrNull(0)?.toLongOrNull() ?: 0L
+        val hoursX100 = parts.getOrNull(1)?.toLongOrNull() ?: ((totalMins * 100L) / 60L)
+        val todayMins = parts.getOrNull(2)?.toIntOrNull() ?: 0
+        val totalSessions = parts.getOrNull(3)?.toIntOrNull() ?: 0
+        val avgMins = parts.getOrNull(4)?.toIntOrNull() ?: 0
+        val longestMins = parts.getOrNull(5)?.toIntOrNull() ?: 0
+        val streakDays = parts.getOrNull(6)?.toIntOrNull() ?: 0
+        val activeDays = parts.getOrNull(7)?.toIntOrNull() ?: 0
+        val topModeOrd = parts.getOrNull(8)?.toIntOrNull() ?: 0
+        val totalBlocked = parts.getOrNull(9)?.toLongOrNull() ?: 0L
+        val dndMins = parts.getOrNull(10)?.toIntOrNull() ?: 0
+        val gamingMins = parts.getOrNull(11)?.toIntOrNull() ?: 0
+        val workMins = parts.getOrNull(12)?.toIntOrNull() ?: 0
+        val sleepMins = parts.getOrNull(13)?.toIntOrNull() ?: 0
+        val cinemaMins = parts.getOrNull(14)?.toIntOrNull() ?: 0
+
+        return SentinalRustCoreBridge.RustAppUsageStatsSnapshot(
+            totalActiveFocusMinutes = totalMins,
+            activeFocusHours = hoursX100 / 100.0,
+            todayFocusMinutes = todayMins,
+            totalSessions = totalSessions,
+            averageSessionMinutes = avgMins,
+            longestSessionMinutes = longestMins,
+            currentStreakDays = streakDays,
+            activeDaysCount = activeDays,
+            topFocusMode = focusProfileFromOrdinal(topModeOrd),
+            totalDistractionsBlocked = totalBlocked,
+            modeBreakdown = SentinalRustCoreBridge.RustModeUsageBreakdown(
+                dndMinutes = dndMins,
+                gamingMinutes = gamingMins,
+                workMinutes = workMins,
+                sleepMinutes = sleepMins,
+                cinemaMinutes = cinemaMins
+            ),
+            executionMicros = executionMicros,
+            isNativeJniSource = isNativeJniSource
+        )
+    }
 }
 
 /**
  * Production Android client implementing [RustFocusStateMachineInterface],
  * [RustNotificationClassifierInterface], [RustCallBouncerInterface],
- * [RustBatterySaverInterface], and [RustAnalyticsAndSchedulerInterface].
+ * [RustBatterySaverInterface], [RustAnalyticsAndSchedulerInterface],
+ * and [RustAppUsageStatsInterface].
  *
  * Automatically invokes the native C-ABI functions in [SentinalRustJniNative] when
  * `libsentinal_rust_core.so` is loaded, and seamlessly falls back to the 1:1 algebraic
@@ -672,7 +809,8 @@ class SentinalRustEngineClient :
     RustNotificationClassifierInterface,
     RustCallBouncerInterface,
     RustBatterySaverInterface,
-    RustAnalyticsAndSchedulerInterface {
+    RustAnalyticsAndSchedulerInterface,
+    RustAppUsageStatsInterface {
 
     val isRunningNativeJni: Boolean
         get() = SentinalRustJniNative.isNativeLibraryLoaded
@@ -1100,6 +1238,80 @@ class SentinalRustEngineClient :
             currentMillis = currentMillis,
             isCurrentlyInWindow = isCurrentlyInWindow
         )
+    }
+
+    override fun syncUsageSessions(
+        records: List<SentinalRustCoreBridge.RustUsageSessionRecord>
+    ): Int {
+        if (SentinalRustJniNative.isNativeLibraryLoaded) {
+            val wire = SentinalRustJniWireCodec.encodeUsageSessionsToWire(records)
+            val nativeCount = runCatching {
+                SentinalRustJniNative.nativeSyncUsageSessions(wire)
+            }.getOrNull()
+            if (nativeCount != null) {
+                SentinalRustCoreBridge.syncUsageSessions(records)
+                return nativeCount
+            }
+        }
+        return SentinalRustCoreBridge.syncUsageSessions(records)
+    }
+
+    override fun recordUsageSession(
+        record: SentinalRustCoreBridge.RustUsageSessionRecord
+    ): Int {
+        if (SentinalRustJniNative.isNativeLibraryLoaded) {
+            val nativeCount = runCatching {
+                SentinalRustJniNative.nativeRecordUsageSession(
+                    modeOrdinal = SentinalRustJniWireCodec.focusProfileToOrdinal(record.mode),
+                    durationMinutes = record.durationMinutes,
+                    timestampMs = record.timestampMs,
+                    alertsSilenced = record.alertsSilenced,
+                    callsDeclined = record.callsDeclined
+                )
+            }.getOrNull()
+            if (nativeCount != null) {
+                SentinalRustCoreBridge.recordUsageSession(record)
+                return nativeCount
+            }
+        }
+        return SentinalRustCoreBridge.recordUsageSession(record)
+    }
+
+    override fun getUsageStatisticsSnapshot(
+        nowMs: Long,
+        liveActiveMinutes: Int,
+        liveActiveMode: FocusProfile
+    ): SentinalRustCoreBridge.RustAppUsageStatsSnapshot {
+        if (SentinalRustJniNative.isNativeLibraryLoaded) {
+            val startNs = System.nanoTime()
+            val nativeSnap = runCatching {
+                val wire = SentinalRustJniNative.nativeGetUsageStatisticsSnapshot(
+                    nowMs = nowMs,
+                    liveActiveMinutes = liveActiveMinutes,
+                    liveActiveModeOrdinal = SentinalRustJniWireCodec.focusProfileToOrdinal(liveActiveMode)
+                )
+                val elapsedMicros = ((System.nanoTime() - startNs) / 1_000L).coerceAtLeast(1L)
+                SentinalRustJniWireCodec.decodeUsageStatsSnapshotFromWire(
+                    wirePayload = wire,
+                    executionMicros = elapsedMicros,
+                    isNativeJniSource = true
+                )
+            }.getOrNull()
+            if (nativeSnap != null) return nativeSnap
+        }
+
+        return SentinalRustCoreBridge.getUsageStatisticsSnapshot(
+            nowMs = nowMs,
+            liveActiveMinutes = liveActiveMinutes,
+            liveActiveMode = liveActiveMode
+        )
+    }
+
+    override fun resetUsageStatistics() {
+        if (SentinalRustJniNative.isNativeLibraryLoaded) {
+            runCatching { SentinalRustJniNative.nativeResetUsageStatistics() }
+        }
+        SentinalRustCoreBridge.resetUsageStatistics()
     }
 
     private data class EventWireParams(

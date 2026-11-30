@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PhoneCallback
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QueryStats
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SportsEsports
@@ -75,6 +76,7 @@ enum class RustEngineModule(
     CALL_BOUNCER("Call Bouncer", "call_bouncer.rs"),
     BATTERY_SAVER("Battery Saver", "battery_saver.rs"),
     ANALYTICS_SCHEDULER("Analytics & Alarm", "analytics_scheduler.rs"),
+    USAGE_STATS("Usage Stats", "usage_stats.rs"),
     JNI_BRIDGE("JNI Bridge", "jni_bridge.rs")
 }
 
@@ -392,6 +394,7 @@ fun RustCoreInspectorCard(
                                     RustEngineModule.CALL_BOUNCER -> Icons.Rounded.PhoneCallback
                                     RustEngineModule.BATTERY_SAVER -> Icons.Rounded.BatterySaver
                                     RustEngineModule.ANALYTICS_SCHEDULER -> Icons.Rounded.Analytics
+                                    RustEngineModule.USAGE_STATS -> Icons.Rounded.QueryStats
                                     RustEngineModule.JNI_BRIDGE -> Icons.Rounded.Code
                                 },
                                 contentDescription = null,
@@ -823,6 +826,72 @@ fun RustCoreInspectorCard(
                         }
                     }
 
+                    RustEngineModule.USAGE_STATS -> {
+                        FilledTonalButton(
+                            onClick = {
+                                ExpressiveHaptics.playSpringTap(context)
+                                val snap = stateManager.refreshRustUsageStatistics()
+                                lastVectorTitle = "RustAppUsageStatsInterface.getUsageStatisticsSnapshot()"
+                                lastLatencyMicros = snap.executionMicros
+                                lastRustOutput = buildString {
+                                    appendLine("AppUsageStatsSnapshot {")
+                                    appendLine("  active_focus_hours: ${String.format(java.util.Locale.US, "%.2f", snap.activeFocusHours)}h (${snap.totalActiveFocusMinutes}m),")
+                                    appendLine("  today_focus_minutes: ${snap.todayFocusMinutes}m,")
+                                    appendLine("  sessions: ${snap.totalSessions}, avg: ${snap.averageSessionMinutes}m, longest: ${snap.longestSessionMinutes}m,")
+                                    appendLine("  streak_days: ${snap.currentStreakDays}, top_mode: ${snap.topFocusMode.id},")
+                                    appendLine("  distractions_blocked: ${snap.totalDistractionsBlocked}")
+                                    append("}")
+                                }
+                            },
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("rust_vector_usage_snapshot")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Query Active Focus Hours")
+                        }
+
+                        FilledTonalButton(
+                            onClick = {
+                                ExpressiveHaptics.playSpringTap(context)
+                                val snap = stateManager.refreshRustUsageStatistics()
+                                val wirePayload = SentinalRustJniWireCodec.encodeUsageStatsSnapshotToWire(snap)
+                                val decoded = SentinalRustJniWireCodec.decodeUsageStatsSnapshotFromWire(
+                                    wirePayload = wirePayload,
+                                    executionMicros = snap.executionMicros,
+                                    isNativeJniSource = snap.isNativeJniSource
+                                )
+                                lastVectorTitle = "SentinalRustJniNative.nativeGetUsageStatisticsSnapshot()"
+                                lastLatencyMicros = decoded.executionMicros
+                                lastRustOutput = buildString {
+                                    appendLine("JniUsageStatsWireRoundTrip {")
+                                    appendLine("  c_abi_wire: \"$wirePayload\",")
+                                    appendLine("  decoded_hours: ${String.format(java.util.Locale.US, "%.2f", decoded.activeFocusHours)}h,")
+                                    appendLine("  decoded_streak_days: ${decoded.currentStreakDays}")
+                                    append("}")
+                                }
+                            },
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("rust_vector_usage_wire")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Test JNI Usage Wire Codec")
+                        }
+                    }
+
                     RustEngineModule.JNI_BRIDGE -> {
                         FilledTonalButton(
                             onClick = {
@@ -977,6 +1046,7 @@ fun RustCoreInspectorCard(
                     RustEngineModule.CALL_BOUNCER -> SentinalRustCoreBridge.CALL_BOUNCER_RS_SNIPPET
                     RustEngineModule.BATTERY_SAVER -> SentinalRustCoreBridge.BATTERY_SAVER_RS_SNIPPET
                     RustEngineModule.ANALYTICS_SCHEDULER -> SentinalRustCoreBridge.ANALYTICS_SCHEDULER_RS_SNIPPET
+                    RustEngineModule.USAGE_STATS -> SentinalRustCoreBridge.USAGE_STATS_RS_SNIPPET
                     RustEngineModule.JNI_BRIDGE -> SentinalRustEngineClient.JNI_BRIDGE_RS_SNIPPET
                 }
 
