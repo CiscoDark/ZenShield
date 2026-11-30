@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Splitscreen
 import androidx.compose.material.icons.rounded.TabletAndroid
+import androidx.compose.material.icons.rounded.ViewWeek
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -56,12 +57,13 @@ private fun AdaptiveLayoutOverride.iconVector(): ImageVector = when (this) {
     AdaptiveLayoutOverride.FOLDABLE_BOOK -> Icons.Rounded.MenuBook
     AdaptiveLayoutOverride.FOLDABLE_TABLETOP -> Icons.Rounded.Splitscreen
     AdaptiveLayoutOverride.EXPANDED_TABLET -> Icons.Rounded.TabletAndroid
+    AdaptiveLayoutOverride.TRIFOLD -> Icons.Rounded.ViewWeek
 }
 
 /**
- * Interactive WindowSizeClass & Foldable Posture Studio card inside the System tab.
- * Shows live width/height WindowSizeClass, fold posture, pane mode, and hinge clearance,
- * and allows instant one-tap preview overrides across Phone, Book, Tabletop, and Tablet modes.
+ * Interactive WindowSizeClass, Multi-Hinge & Tri-Fold Studio card inside the System tab.
+ * Shows live width/height WindowSizeClass, form factor, fold posture, hinge count, pane mode,
+ * and allows instant one-tap preview overrides across Cover/Phone, Book, Tabletop, Tablet, and Tri-Fold.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -119,7 +121,7 @@ fun AdaptiveLayoutSwitcherCard(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Adaptive Layout & Fold Posture",
+                        text = "Auto Layout & Tri-Fold Studio",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -136,7 +138,7 @@ fun AdaptiveLayoutSwitcherCard(
                 }
             }
 
-            // Live WindowSizeClass & Hinge Telemetry Strip
+            // Live WindowSizeClass & Multi-Hinge Telemetry Strip
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -155,10 +157,6 @@ fun AdaptiveLayoutSwitcherCard(
                         value = config.widthClassLabel
                     )
                     LayoutTelemetryBadge(
-                        label = "HEIGHT",
-                        value = config.heightClassLabel
-                    )
-                    LayoutTelemetryBadge(
                         label = "POSTURE",
                         value = config.foldPosture.displayLabel
                     )
@@ -167,10 +165,20 @@ fun AdaptiveLayoutSwitcherCard(
                         value = config.paneMode.displayLabel
                     )
                     LayoutTelemetryBadge(
+                        label = "HINGES",
+                        value = "${config.hingeCount}"
+                    )
+                    LayoutTelemetryBadge(
                         label = "NAV",
                         value = if (adaptive.useNavigationRail) "Nav Rail" else "Bottom Pill"
                     )
-                    if (config.hinge.isSeparating) {
+                    if (config.isTriFold) {
+                        val w = config.triFoldWeights
+                        LayoutTelemetryBadge(
+                            label = "SPLIT",
+                            value = "${(w.primary * 100).toInt()}/${(w.supporting * 100).toInt()}/${(w.telemetry * 100).toInt()}%"
+                        )
+                    } else if (config.hinge.isSeparating) {
                         LayoutTelemetryBadge(
                             label = "HINGE",
                             value = "${config.hinge.thicknessDp.value.toInt()}dp"

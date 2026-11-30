@@ -369,6 +369,68 @@ fun FirstLaunchSetupWizard(
                             }
                         }
                     }
+
+                    AdaptivePaneMode.THREE_PANE_TRIFOLD -> {
+                        val weights = windowConfig.triFoldWeights
+                        val hinge1 = windowConfig.hinges.getOrNull(0)
+                        val hinge2 = windowConfig.hinges.getOrNull(1)
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .testTag("onboarding_trifold_three_pane"),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(weights.primary)
+                                    .fillMaxHeight()
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                OnboardingHeroArtworkCard(step = step)
+                            }
+
+                            TriFoldVerticalHingeSpine(
+                                hingeNumber = 1,
+                                hinge = hinge1,
+                                testTagName = "onboarding_trifold_hinge_1"
+                            )
+
+                            Column(
+                                modifier = Modifier
+                                    .weight(weights.supporting)
+                                    .fillMaxHeight()
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                interactiveStepContent()
+                                Spacer(modifier = Modifier.height(12.dp))
+                            }
+
+                            TriFoldVerticalHingeSpine(
+                                hingeNumber = 2,
+                                hinge = hinge2,
+                                testTagName = "onboarding_trifold_hinge_2"
+                            )
+
+                            Column(
+                                modifier = Modifier
+                                    .weight(weights.telemetry)
+                                    .fillMaxHeight()
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                TriFoldOnboardingReadinessInspector(
+                                    currentStep = step,
+                                    state = state,
+                                    activateOnFinish = activateOnFinish,
+                                    grantedPermissionsCount = grantedPermissionsCount
+                                )
+                            }
+                        }
+                    }
                 }
             }
 

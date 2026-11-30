@@ -175,6 +175,10 @@ import com.example.ui.AppWhitelistBottomSheet
 import com.example.ui.AutoReplyCustomMessageBottomSheet
 import com.example.ui.FirstLaunchSetupWizard
 import com.example.ui.SystemSetupGuideReplayCard
+import com.example.ui.TriFoldAnalyticsTelemetryPanel
+import com.example.ui.TriFoldRulesTelemetryPanel
+import com.example.ui.TriFoldShieldTelemetryPanel
+import com.example.ui.TriFoldSystemTelemetryPanel
 import com.example.ui.CallBouncerEngineCard
 import com.example.ui.CinemaModeDashboardCard
 import com.example.ui.CinemaModeScreen
@@ -1588,6 +1592,20 @@ private fun ShieldCommandCenterTab(
                     }
                 }
             }
+        },
+        telemetryPaneTag = "shield_telemetry_pane",
+        telemetryPane = {
+            item(key = "shield_trifold_live_telemetry") {
+                TriFoldShieldTelemetryPanel(
+                    state = state,
+                    activeProfile = activeProfile,
+                    weeklySilencedTotal = weeklySilencedTotal,
+                    weeklyCallsTotal = weeklyCallsTotal,
+                    grantedPermissionsCount = grantedPermissionsCount,
+                    onOpenAnalyticsTab = onOpenAnalyticsTab,
+                    onOpenSystemTab = onOpenSystemTab
+                )
+            }
         }
     )
 }
@@ -2468,6 +2486,12 @@ private fun AnalyticsTelemetryTab(
             item(key = "analytics_policy_card") {
                 policyCardContent()
             }
+        },
+        telemetryPaneTag = "analytics_telemetry_pane",
+        telemetryPane = {
+            item(key = "analytics_trifold_live_telemetry") {
+                TriFoldAnalyticsTelemetryPanel(state = state)
+            }
         }
     )
 }
@@ -2652,6 +2676,15 @@ private fun RulesAndBouncerTab(
                         testTag = "switch_silence_regular_notifications"
                     )
                 }
+            }
+        },
+        telemetryPaneTag = "rules_telemetry_pane",
+        telemetryPane = {
+            item(key = "rules_trifold_live_telemetry") {
+                TriFoldRulesTelemetryPanel(
+                    state = state,
+                    stateManager = stateManager
+                )
             }
         }
     )
@@ -2866,6 +2899,15 @@ private fun SystemAndThemeTab(
                 RustCoreInspectorCard(
                     state = state,
                     stateManager = stateManager
+                )
+            }
+        },
+        telemetryPaneTag = "system_telemetry_pane",
+        telemetryPane = {
+            item(key = "system_trifold_live_telemetry") {
+                TriFoldSystemTelemetryPanel(
+                    state = state,
+                    grantedPermissionsCount = grantedPermissionsCount
                 )
             }
         }

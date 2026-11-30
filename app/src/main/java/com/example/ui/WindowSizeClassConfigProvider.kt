@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -60,27 +62,30 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 
 /**
  * Foldable physical posture derived from Jetpack WindowManager [FoldingFeature] telemetry
- * or an active live layout preview override.
+ * (including dual-hinge tri-fold devices) or an active live layout preview override.
  */
 enum class FoldPosture(val displayLabel: String) {
     FLAT("Flat"),
-    BOOK_POSTURE("Book Posture"),
-    TABLETOP_POSTURE("Tabletop Posture")
+    BOOK_POSTURE("Dual-Fold Book"),
+    TABLETOP_POSTURE("Tabletop Posture"),
+    TRIFOLD_POSTURE("Tri-Fold")
 }
 
 /**
- * Resolved pane topology rendered by [AdaptiveMultiPaneContainer] across all Sentinal tabs.
+ * Resolved pane topology rendered by [AdaptiveMultiPaneContainer] across all Sentinal tabs
+ * and [FirstLaunchSetupWizard].
  */
 enum class AdaptivePaneMode(val displayLabel: String) {
     SINGLE_PANE("Single-Pane"),
     TWO_PANE_HORIZONTAL("Two-Pane Split"),
     TWO_PANE_BOOK("Book Hinge Split"),
-    TWO_PANE_TABLETOP("Tabletop Split")
+    TWO_PANE_TABLETOP("Tabletop Split"),
+    THREE_PANE_TRIFOLD("Tri-Fold 3-Pane")
 }
 
 /**
- * Interactive session-scoped layout override allowing users to preview any WindowSizeClass
- * or foldable posture on any device, or stay on automatic hardware/window detection.
+ * Interactive session-scoped layout override allowing users to preview any WindowSizeClass,
+ * single-cover phone, dual-fold book, tabletop, tablet, or full tri-fold 3-pane workspace.
  */
 enum class AdaptiveLayoutOverride(
     val label: String,
@@ -90,17 +95,17 @@ enum class AdaptiveLayoutOverride(
     AUTO(
         label = "Auto",
         shortBadge = "AUTO",
-        description = "Follows live WindowSizeClass & foldable hinge sensors"
+        description = "Auto-detects WindowSizeClass, single/dual hinges & extra-wide displays"
     ),
     COMPACT_PHONE(
-        label = "Phone",
-        shortBadge = "PHONE",
-        description = "Compact single-pane column with bottom floating dock"
+        label = "Cover / Phone",
+        shortBadge = "COVER",
+        description = "Single cover screen or compact phone column with bottom dock"
     ),
     FOLDABLE_BOOK(
-        label = "Book",
+        label = "Dual-Fold Book",
         shortBadge = "BOOK",
-        description = "Half-opened vertical hinge two-pane split with nav rail"
+        description = "Half-opened single vertical hinge split with navigation rail"
     ),
     FOLDABLE_TABLETOP(
         label = "Tabletop",
@@ -110,12 +115,17 @@ enum class AdaptiveLayoutOverride(
     EXPANDED_TABLET(
         label = "Tablet",
         shortBadge = "TABLET",
-        description = "Expanded landscape two-pane layout with nav rail"
+        description = "Expanded landscape two-pane layout with navigation rail"
+    ),
+    TRIFOLD(
+        label = "Tri-Fold",
+        shortBadge = "TRIFOLD",
+        description = "Full 3-pane tri-fold workspace with dual hinges & live telemetry column"
     )
 }
 
 /**
- * Pure, testable snapshot extracted from Jetpack WindowManager's [FoldingFeature].
+ * Pure, testable snapshot extracted from a single Jetpack WindowManager [FoldingFeature].
  */
 @Immutable
 data class FoldingFeatureSnapshot(
@@ -128,7 +138,7 @@ data class FoldingFeatureSnapshot(
 )
 
 /**
- * Physical or simulated hinge geometry used to align panes without overlapping the fold crease.
+ * Physical or simulated hinge geometry used to align panes without overlapping fold creases.
  */
 @Immutable
 data class HingeGeometry(
@@ -140,9 +150,19 @@ data class HingeGeometry(
 )
 
 /**
+ * Clamped proportional weights for the three columns of a Tri-Fold 3-pane workspace.
+ */
+@Immutable
+data class TriFoldPaneWeights(
+    val primary: Float = 0.34f,
+    val supporting: Float = 0.36f,
+    val telemetry: Float = 0.30f
+)
+
+/**
  * Unified immutable window configuration exposed through [LocalAdaptiveWindowConfig].
  * Bridges official Material 3 [WindowSizeClass] (width + height), Jetpack WindowManager
- * [FoldPosture] / [HingeGeometry], accessibility font scaling, and [SentinalAdaptiveLayout].
+ * multi-hinge [FoldPosture] / [HingeGeometry], accessibility font scaling, and [SentinalAdaptiveLayout].
  */
 @Immutable
 data class AdaptiveWindowConfig(
@@ -151,8 +171,11 @@ data class AdaptiveWindowConfig(
     val foldPosture: FoldPosture,
     val paneMode: AdaptivePaneMode,
     val hinge: HingeGeometry,
+    val hinges: List<HingeGeometry> = emptyList(),
     val overrideMode: AdaptiveLayoutOverride,
     val primaryPaneWeight: Float,
+    val triFoldWeights: TriFoldPaneWeights = TriFoldPaneWeights(),
+    val isExtraWideCanvas: Boolean = false,
     val adaptiveLayout: SentinalAdaptiveLayout
 ) {
     val isMultiPane: Boolean
@@ -164,14 +187,21 @@ data class AdaptiveWindowConfig(
     val isTabletopPosture: Boolean
         get() = paneMode == AdaptivePaneMode.TWO_PANE_TABLETOP
 
+    val isTriFold: Boolean
+        get() = paneMode == AdaptivePaneMode.THREE_PANE_TRIFOLD
+
     val isOverridden: Boolean
         get() = overrideMode != AdaptiveLayoutOverride.AUTO
 
+    val hingeCount: Int
+        get() = hinges.count { it.isSeparating }
+
     val widthClassLabel: String
-        get() = when (widthSizeClass) {
-            WindowWidthSizeClass.Compact -> "Compact"
-            WindowWidthSizeClass.Medium -> "Medium"
-            WindowWidthSizeClass.Expanded -> "Expanded"
+        get() = when {
+            isTriFold && isExtraWideCanvas -> "Extra-Wide"
+            widthSizeClass == WindowWidthSizeClass.Compact -> "Compact"
+            widthSizeClass == WindowWidthSizeClass.Medium -> "Medium"
+            widthSizeClass == WindowWidthSizeClass.Expanded -> "Expanded"
             else -> "Compact"
         }
 
@@ -183,10 +213,21 @@ data class AdaptiveWindowConfig(
             else -> "Medium"
         }
 
+    val formFactorLabel: String
+        get() = when (paneMode) {
+            AdaptivePaneMode.THREE_PANE_TRIFOLD -> if (hingeCount >= 2) "Tri-Fold (2 Hinges)" else "Ultra-Wide 3-Pane"
+            AdaptivePaneMode.TWO_PANE_BOOK -> "Dual-Fold Book"
+            AdaptivePaneMode.TWO_PANE_TABLETOP -> "Tabletop Fold"
+            AdaptivePaneMode.TWO_PANE_HORIZONTAL -> "Expanded Tablet"
+            AdaptivePaneMode.SINGLE_PANE -> "Cover / Phone"
+        }
+
     val summaryBadge: String
         get() = "$widthClassLabel • ${paneMode.displayLabel}"
 
     companion object {
+        val EXTRA_WIDE_TRIFOLD_THRESHOLD_DP: Dp = 1100.dp
+
         @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
         fun defaultConfig(): AdaptiveWindowConfig {
             val sizeClass = WindowSizeClass.calculateFromSize(DpSize(411.dp, 891.dp))
@@ -195,15 +236,36 @@ data class AdaptiveWindowConfig(
                 maxWidthDp = 411.dp,
                 maxHeightDp = 891.dp,
                 fontScale = 1.0f,
-                foldingFeature = null,
+                foldingFeatures = emptyList(),
                 overrideMode = AdaptiveLayoutOverride.AUTO
             )
         }
 
         /**
+         * Computes safe, clamped 3-pane weights directly from two vertical hinge center fractions
+         * so no card ever straddles either crease and no column collapses below 26% width.
+         */
+        fun computeTriFoldWeights(
+            hinge1Center: Float,
+            hinge2Center: Float
+        ): TriFoldPaneWeights {
+            val first = minOf(hinge1Center, hinge2Center).coerceIn(0.26f, 0.42f)
+            val second = maxOf(hinge1Center, hinge2Center).coerceIn(first + 0.26f, 0.74f)
+            val left = first
+            val center = (second - first).coerceAtLeast(0.26f)
+            val right = (1f - left - center).coerceAtLeast(0.26f)
+            val total = left + center + right
+            return TriFoldPaneWeights(
+                primary = left / total,
+                supporting = center / total,
+                telemetry = right / total
+            )
+        }
+
+        /**
          * Pure deterministic resolver mapping official [WindowSizeClass], container dimensions,
-         * [FoldingFeatureSnapshot], system [fontScale], and optional [overrideMode] into a single
-         * [AdaptiveWindowConfig] consumed by the entire Sentinal UI tree.
+         * all hardware [FoldingFeatureSnapshot] items (0, 1, or 2+ hinges), system [fontScale],
+         * and optional [overrideMode] into a single [AdaptiveWindowConfig].
          */
         @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
         fun resolve(
@@ -212,100 +274,178 @@ data class AdaptiveWindowConfig(
             maxHeightDp: Dp,
             fontScale: Float = 1.0f,
             foldingFeature: FoldingFeatureSnapshot? = null,
+            foldingFeatures: List<FoldingFeatureSnapshot> = listOfNotNull(foldingFeature),
             overrideMode: AdaptiveLayoutOverride = AdaptiveLayoutOverride.AUTO
         ): AdaptiveWindowConfig {
             val effectiveWidthClass: WindowWidthSizeClass
             val effectiveHeightClass: WindowHeightSizeClass
             val effectiveWidthDp: Dp
-            val effectiveFold: FoldingFeatureSnapshot?
+            val effectiveFolds: List<FoldingFeatureSnapshot>
 
             when (overrideMode) {
                 AdaptiveLayoutOverride.AUTO -> {
                     effectiveWidthClass = windowSizeClass.widthSizeClass
                     effectiveHeightClass = windowSizeClass.heightSizeClass
                     effectiveWidthDp = maxWidthDp
-                    effectiveFold = foldingFeature
+                    effectiveFolds = foldingFeatures
                 }
                 AdaptiveLayoutOverride.COMPACT_PHONE -> {
                     effectiveWidthClass = WindowWidthSizeClass.Compact
                     effectiveHeightClass = WindowHeightSizeClass.Medium
                     effectiveWidthDp = minOf(maxWidthDp, 411.dp)
-                    effectiveFold = null
+                    effectiveFolds = emptyList()
                 }
                 AdaptiveLayoutOverride.FOLDABLE_BOOK -> {
                     effectiveWidthClass = WindowWidthSizeClass.Medium
                     effectiveHeightClass = WindowHeightSizeClass.Medium
                     effectiveWidthDp = maxOf(maxWidthDp, 720.dp)
-                    effectiveFold = FoldingFeatureSnapshot(
-                        isSeparating = true,
-                        isHalfOpened = true,
-                        isVertical = true,
-                        isOccluding = false,
-                        hingeThicknessDp = 12.dp,
-                        hingeCenterFraction = 0.48f
+                    effectiveFolds = listOf(
+                        FoldingFeatureSnapshot(
+                            isSeparating = true,
+                            isHalfOpened = true,
+                            isVertical = true,
+                            isOccluding = false,
+                            hingeThicknessDp = 12.dp,
+                            hingeCenterFraction = 0.48f
+                        )
                     )
                 }
                 AdaptiveLayoutOverride.FOLDABLE_TABLETOP -> {
                     effectiveWidthClass = windowSizeClass.widthSizeClass
                     effectiveHeightClass = WindowHeightSizeClass.Medium
                     effectiveWidthDp = maxWidthDp
-                    effectiveFold = FoldingFeatureSnapshot(
-                        isSeparating = true,
-                        isHalfOpened = true,
-                        isVertical = false,
-                        isOccluding = false,
-                        hingeThicknessDp = 12.dp,
-                        hingeCenterFraction = 0.46f
+                    effectiveFolds = listOf(
+                        FoldingFeatureSnapshot(
+                            isSeparating = true,
+                            isHalfOpened = true,
+                            isVertical = false,
+                            isOccluding = false,
+                            hingeThicknessDp = 12.dp,
+                            hingeCenterFraction = 0.46f
+                        )
                     )
                 }
                 AdaptiveLayoutOverride.EXPANDED_TABLET -> {
                     effectiveWidthClass = WindowWidthSizeClass.Expanded
                     effectiveHeightClass = WindowHeightSizeClass.Expanded
                     effectiveWidthDp = maxOf(maxWidthDp, 960.dp)
-                    effectiveFold = null
+                    effectiveFolds = emptyList()
+                }
+                AdaptiveLayoutOverride.TRIFOLD -> {
+                    effectiveWidthClass = WindowWidthSizeClass.Expanded
+                    effectiveHeightClass = WindowHeightSizeClass.Expanded
+                    effectiveWidthDp = maxOf(maxWidthDp, 1180.dp)
+                    effectiveFolds = listOf(
+                        FoldingFeatureSnapshot(
+                            isSeparating = true,
+                            isHalfOpened = false,
+                            isVertical = true,
+                            isOccluding = false,
+                            hingeThicknessDp = 10.dp,
+                            hingeCenterFraction = 0.34f
+                        ),
+                        FoldingFeatureSnapshot(
+                            isSeparating = true,
+                            isHalfOpened = false,
+                            isVertical = true,
+                            isOccluding = false,
+                            hingeThicknessDp = 10.dp,
+                            hingeCenterFraction = 0.68f
+                        )
+                    )
                 }
             }
 
-            // Determine physical foldable posture from FoldingFeature state & orientation
+            // Sort vertical and horizontal hinges deterministically
+            val verticalFolds = effectiveFolds
+                .filter { it.isVertical }
+                .sortedBy { it.hingeCenterFraction }
+            val activeVerticalFolds = verticalFolds.filter { it.isSeparating || it.isHalfOpened }
+            val horizontalFolds = effectiveFolds
+                .filter { !it.isVertical && (it.isSeparating || it.isHalfOpened) }
+                .sortedBy { it.hingeCenterFraction }
+
+            val isLargeFont = fontScale >= 1.25f
+            val isVeryLargeFont = fontScale >= 1.35f
+            val isExtraWide = effectiveWidthDp >= EXTRA_WIDE_TRIFOLD_THRESHOLD_DP
+
+            // Dual vertical hinges (hardware tri-fold or Tri-Fold override) take highest priority
+            val hasDualVerticalHinges = verticalFolds.size >= 2
+
             val foldPosture = when {
-                effectiveFold == null -> FoldPosture.FLAT
-                !effectiveFold.isVertical && (effectiveFold.isHalfOpened || effectiveFold.isSeparating) ->
-                    FoldPosture.TABLETOP_POSTURE
-                effectiveFold.isVertical && (effectiveFold.isHalfOpened || effectiveFold.isSeparating) ->
-                    FoldPosture.BOOK_POSTURE
+                hasDualVerticalHinges -> FoldPosture.TRIFOLD_POSTURE
+                horizontalFolds.isNotEmpty() -> FoldPosture.TABLETOP_POSTURE
+                activeVerticalFolds.isNotEmpty() -> FoldPosture.BOOK_POSTURE
                 else -> FoldPosture.FLAT
             }
 
-            val hingeGeometry = if (effectiveFold != null && foldPosture != FoldPosture.FLAT) {
-                HingeGeometry(
-                    isSeparating = effectiveFold.isSeparating,
-                    isVertical = effectiveFold.isVertical,
-                    thicknessDp = effectiveFold.hingeThicknessDp.coerceAtLeast(0.dp),
-                    centerFraction = effectiveFold.hingeCenterFraction.coerceIn(0.36f, 0.64f),
-                    isOccluding = effectiveFold.isOccluding
-                )
-            } else {
-                HingeGeometry()
+            val resolvedHinges: List<HingeGeometry> = when (foldPosture) {
+                FoldPosture.TRIFOLD_POSTURE -> verticalFolds.take(2).map { fold ->
+                    HingeGeometry(
+                        isSeparating = true,
+                        isVertical = true,
+                        thicknessDp = fold.hingeThicknessDp.coerceAtLeast(0.dp),
+                        centerFraction = fold.hingeCenterFraction.coerceIn(0.25f, 0.75f),
+                        isOccluding = fold.isOccluding
+                    )
+                }
+                FoldPosture.TABLETOP_POSTURE -> horizontalFolds.take(1).map { fold ->
+                    HingeGeometry(
+                        isSeparating = fold.isSeparating || fold.isHalfOpened,
+                        isVertical = false,
+                        thicknessDp = fold.hingeThicknessDp.coerceAtLeast(0.dp),
+                        centerFraction = fold.hingeCenterFraction.coerceIn(0.36f, 0.64f),
+                        isOccluding = fold.isOccluding
+                    )
+                }
+                FoldPosture.BOOK_POSTURE -> activeVerticalFolds.take(1).map { fold ->
+                    HingeGeometry(
+                        isSeparating = fold.isSeparating || fold.isHalfOpened,
+                        isVertical = true,
+                        thicknessDp = fold.hingeThicknessDp.coerceAtLeast(0.dp),
+                        centerFraction = fold.hingeCenterFraction.coerceIn(0.36f, 0.64f),
+                        isOccluding = fold.isOccluding
+                    )
+                }
+                FoldPosture.FLAT -> emptyList()
             }
 
-            val isLargeFont = fontScale >= 1.25f
+            val primaryHinge = resolvedHinges.firstOrNull() ?: HingeGeometry()
 
-            // Resolve canonical pane mode dynamically from posture + WindowSizeClass
+            // Resolve canonical pane mode dynamically from multi-hinge posture, width, and font safety
             val paneMode = when {
+                foldPosture == FoldPosture.TRIFOLD_POSTURE -> AdaptivePaneMode.THREE_PANE_TRIFOLD
                 foldPosture == FoldPosture.TABLETOP_POSTURE -> AdaptivePaneMode.TWO_PANE_TABLETOP
                 foldPosture == FoldPosture.BOOK_POSTURE -> AdaptivePaneMode.TWO_PANE_BOOK
+                isExtraWide && !isVeryLargeFont -> AdaptivePaneMode.THREE_PANE_TRIFOLD
                 effectiveWidthClass == WindowWidthSizeClass.Expanded -> AdaptivePaneMode.TWO_PANE_HORIZONTAL
                 effectiveWidthClass == WindowWidthSizeClass.Medium && effectiveWidthDp >= 680.dp && !isLargeFont ->
                     AdaptivePaneMode.TWO_PANE_HORIZONTAL
                 else -> AdaptivePaneMode.SINGLE_PANE
             }
 
-            // Primary pane weight respects actual physical hinge center fraction when separating
             val primaryWeight = when (paneMode) {
-                AdaptivePaneMode.TWO_PANE_BOOK -> hingeGeometry.centerFraction.coerceIn(0.40f, 0.56f)
-                AdaptivePaneMode.TWO_PANE_TABLETOP -> hingeGeometry.centerFraction.coerceIn(0.40f, 0.54f)
+                AdaptivePaneMode.TWO_PANE_BOOK -> primaryHinge.centerFraction.coerceIn(0.40f, 0.56f)
+                AdaptivePaneMode.TWO_PANE_TABLETOP -> primaryHinge.centerFraction.coerceIn(0.40f, 0.54f)
                 AdaptivePaneMode.TWO_PANE_HORIZONTAL -> 0.47f
+                AdaptivePaneMode.THREE_PANE_TRIFOLD -> if (resolvedHinges.size >= 2) {
+                    computeTriFoldWeights(
+                        resolvedHinges[0].centerFraction,
+                        resolvedHinges[1].centerFraction
+                    ).primary
+                } else {
+                    0.34f
+                }
                 AdaptivePaneMode.SINGLE_PANE -> 1.0f
+            }
+
+            val triFoldWeights = if (paneMode == AdaptivePaneMode.THREE_PANE_TRIFOLD && resolvedHinges.size >= 2) {
+                computeTriFoldWeights(
+                    hinge1Center = resolvedHinges[0].centerFraction,
+                    hinge2Center = resolvedHinges[1].centerFraction
+                )
+            } else {
+                TriFoldPaneWeights(primary = 0.34f, supporting = 0.36f, telemetry = 0.30f)
             }
 
             val mappedWidthClass = when (effectiveWidthClass) {
@@ -315,7 +455,8 @@ data class AdaptiveWindowConfig(
             }
 
             val useRail = effectiveWidthClass != WindowWidthSizeClass.Compact ||
-                paneMode == AdaptivePaneMode.TWO_PANE_BOOK
+                paneMode == AdaptivePaneMode.TWO_PANE_BOOK ||
+                paneMode == AdaptivePaneMode.THREE_PANE_TRIFOLD
             val useTwoPane = paneMode != AdaptivePaneMode.SINGLE_PANE
 
             val baseLayout = SentinalAdaptiveLayout.fromConstraints(
@@ -326,6 +467,7 @@ data class AdaptiveWindowConfig(
                 useNavigationRail = useRail,
                 useTwoPaneLayout = useTwoPane,
                 bentoColumns = when {
+                    paneMode == AdaptivePaneMode.THREE_PANE_TRIFOLD -> 2
                     paneMode == AdaptivePaneMode.TWO_PANE_BOOK -> 2
                     paneMode == AdaptivePaneMode.TWO_PANE_HORIZONTAL -> 2
                     paneMode == AdaptivePaneMode.TWO_PANE_TABLETOP && effectiveWidthClass != WindowWidthSizeClass.Compact -> 3
@@ -334,6 +476,7 @@ data class AdaptiveWindowConfig(
                     else -> 2
                 },
                 maxReadableContentWidth = when (paneMode) {
+                    AdaptivePaneMode.THREE_PANE_TRIFOLD -> Dp.Unspecified
                     AdaptivePaneMode.TWO_PANE_HORIZONTAL -> 1240.dp
                     AdaptivePaneMode.TWO_PANE_BOOK -> Dp.Unspecified
                     AdaptivePaneMode.TWO_PANE_TABLETOP -> 960.dp
@@ -350,9 +493,12 @@ data class AdaptiveWindowConfig(
                 heightSizeClass = effectiveHeightClass,
                 foldPosture = foldPosture,
                 paneMode = paneMode,
-                hinge = hingeGeometry,
+                hinge = primaryHinge,
+                hinges = resolvedHinges,
                 overrideMode = overrideMode,
                 primaryPaneWeight = primaryWeight,
+                triFoldWeights = triFoldWeights,
+                isExtraWideCanvas = isExtraWide,
                 adaptiveLayout = baseLayout
             )
         }
@@ -374,13 +520,11 @@ private tailrec fun Context.findActivityOrNull(): Activity? = when (this) {
 }
 
 /**
- * Root `WindowSizeClass` & Jetpack WindowManager configuration provider.
+ * Root `WindowSizeClass` & Jetpack WindowManager multi-hinge configuration provider.
  *
- * Collects live [WindowLayoutInfo] folding features from [WindowInfoTracker] alongside
- * container-relative [BoxWithConstraints] dimensions to compute official Material 3
- * [WindowSizeClass] (width + height), physical foldable Book/Tabletop posture, and hinge clearance.
- * Publishes [LocalAdaptiveWindowConfig], [LocalAdaptiveLayoutOverrideController], and
- * [LocalSentinalAdaptiveLayout] to the entire Compose hierarchy.
+ * Collects ALL [FoldingFeature] entries from [WindowInfoTracker] (supporting single-hinge
+ * foldables and dual-hinge tri-fold devices) alongside container-relative [BoxWithConstraints]
+ * dimensions to compute Material 3 [WindowSizeClass], posture, hinge clearance, and 3-pane weights.
  */
 @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
 @Composable
@@ -411,13 +555,11 @@ fun WindowSizeClassConfigProvider(
         val maxHeightDp = maxHeight
         val fontScale = density.fontScale
 
-        val foldingSnapshot = remember(windowLayoutInfo, maxWidthDp, maxHeightDp, density) {
-            val feature = windowLayoutInfo?.displayFeatures
+        val foldingSnapshots = remember(windowLayoutInfo, maxWidthDp, maxHeightDp, density) {
+            val features = windowLayoutInfo?.displayFeatures
                 ?.filterIsInstance<FoldingFeature>()
-                ?.firstOrNull()
-            if (feature == null) {
-                null
-            } else {
+                .orEmpty()
+            features.map { feature ->
                 val isVertical = feature.orientation == FoldingFeature.Orientation.VERTICAL
                 val bounds = feature.bounds
                 val thicknessPx = if (isVertical) bounds.width() else bounds.height()
@@ -427,7 +569,7 @@ fun WindowSizeClassConfigProvider(
                 }.coerceAtLeast(1f)
                 val centerPx = if (isVertical) bounds.exactCenterX() else bounds.exactCenterY()
                 val centerFraction = if (centerPx > 0f && totalExtentPx > 0f) {
-                    (centerPx / totalExtentPx).coerceIn(0.35f, 0.65f)
+                    (centerPx / totalExtentPx).coerceIn(0.22f, 0.78f)
                 } else {
                     0.5f
                 }
@@ -451,7 +593,7 @@ fun WindowSizeClassConfigProvider(
             maxWidthDp,
             maxHeightDp,
             fontScale,
-            foldingSnapshot,
+            foldingSnapshots,
             overrideMode
         ) {
             AdaptiveWindowConfig.resolve(
@@ -459,7 +601,7 @@ fun WindowSizeClassConfigProvider(
                 maxWidthDp = maxWidthDp,
                 maxHeightDp = maxHeightDp,
                 fontScale = fontScale,
-                foldingFeature = foldingSnapshot,
+                foldingFeatures = foldingSnapshots,
                 overrideMode = overrideMode
             )
         }
@@ -475,21 +617,93 @@ fun WindowSizeClassConfigProvider(
 }
 
 /**
+ * Live visual vertical hinge indicator rendered along each physical or simulated fold crease
+ * in Tri-Fold 3-Pane mode, ensuring touch-safe clearance with subtle `H1` / `H2` badges.
+ */
+@Composable
+fun TriFoldVerticalHingeSpine(
+    hingeNumber: Int,
+    hinge: HingeGeometry?,
+    modifier: Modifier = Modifier,
+    testTagName: String = "trifold_hinge_divider_$hingeNumber"
+) {
+    val isPhysicalHinge = hinge?.isSeparating == true
+    val gapWidth = if (isPhysicalHinge) {
+        maxOf(22.dp, (hinge?.thicknessDp ?: 10.dp) + 14.dp)
+    } else {
+        18.dp
+    }
+    val lineColor = if (isPhysicalHinge) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.36f)
+    }
+
+    Box(
+        modifier = modifier
+            .width(gapWidth)
+            .fillMaxHeight()
+            .padding(vertical = 14.dp)
+            .testTag(testTagName),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .width(if (isPhysicalHinge) 2.dp else 1.dp)
+                .fillMaxHeight()
+                .background(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            lineColor.copy(alpha = 0.08f),
+                            lineColor,
+                            lineColor,
+                            lineColor.copy(alpha = 0.08f)
+                        )
+                    ),
+                    shape = CircleShape
+                )
+        )
+
+        if (isPhysicalHinge) {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                modifier = Modifier.align(Alignment.Center)
+            ) {
+                Text(
+                    text = "H$hingeNumber",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
  * Shared declarative multi-pane container driven by [LocalAdaptiveWindowConfig].
  *
  * Dynamically transitions using Sentinal's custom medium-bouncy low-stiffness spring between:
- * - [AdaptivePaneMode.SINGLE_PANE]: single edge-to-edge column (Compact phones)
+ * - [AdaptivePaneMode.SINGLE_PANE]: single edge-to-edge column (Compact phones / Cover display)
  * - [AdaptivePaneMode.TWO_PANE_HORIZONTAL]: balanced side-by-side panes (Expanded tablets)
  * - [AdaptivePaneMode.TWO_PANE_BOOK]: left/right panes separated around a vertical foldable hinge
  * - [AdaptivePaneMode.TWO_PANE_TABLETOP]: upright top status pane + resting bottom control deck
+ * - [AdaptivePaneMode.THREE_PANE_TRIFOLD]: 3-column workspace with dual visual hinge spines
+ *   and a dedicated live telemetry column on the right
  */
 @Composable
 fun AdaptiveMultiPaneContainer(
     primaryPane: LazyListScope.() -> Unit,
     supportingPane: LazyListScope.() -> Unit,
     modifier: Modifier = Modifier,
+    telemetryPane: (LazyListScope.() -> Unit)? = null,
     primaryPaneTag: String = "adaptive_primary_pane",
     supportingPaneTag: String = "adaptive_supporting_pane",
+    telemetryPaneTag: String = "adaptive_telemetry_pane",
     tabletopPrimaryLabel: String = "LIVE DISPLAY",
     tabletopSupportingLabel: String = "CONTROL DECK"
 ) {
@@ -594,7 +808,6 @@ fun AdaptiveMultiPaneContainer(
                         content = primaryPane
                     )
 
-                    // Vertical Hinge Clearance Spine (guarantees zero controls cross the physical fold)
                     Box(
                         modifier = Modifier
                             .width(hingeGap)
@@ -638,7 +851,6 @@ fun AdaptiveMultiPaneContainer(
                             .widthIn(max = adaptive.maxReadableContentWidth)
                             .padding(horizontal = adaptive.contentHorizontalPadding)
                     ) {
-                        // Top Upright Display Pane (above horizontal hinge)
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -649,7 +861,6 @@ fun AdaptiveMultiPaneContainer(
                             content = primaryPane
                         )
 
-                        // Horizontal Hinge Separation Strip
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -691,7 +902,6 @@ fun AdaptiveMultiPaneContainer(
                             )
                         }
 
-                        // Bottom Resting Interactive Control Deck (below horizontal hinge)
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -701,6 +911,100 @@ fun AdaptiveMultiPaneContainer(
                             verticalArrangement = Arrangement.spacedBy(adaptive.sectionSpacing),
                             content = supportingPane
                         )
+                    }
+                }
+            }
+
+            AdaptivePaneMode.THREE_PANE_TRIFOLD -> {
+                val weights = config.triFoldWeights
+                val hinge1 = config.hinges.getOrNull(0)
+                val hinge2 = config.hinges.getOrNull(1)
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    // Panel 1: Primary Focus Command Pane
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(weights.primary)
+                            .fillMaxHeight()
+                            .testTag(primaryPaneTag),
+                        contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(adaptive.sectionSpacing),
+                        content = primaryPane
+                    )
+
+                    // Visual Hinge 1 Spine
+                    TriFoldVerticalHingeSpine(
+                        hingeNumber = 1,
+                        hinge = hinge1,
+                        testTagName = "trifold_hinge_divider_1"
+                    )
+
+                    // Panel 2: Supporting Controls & Rules Pane
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(weights.supporting)
+                            .fillMaxHeight()
+                            .testTag(supportingPaneTag),
+                        contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(adaptive.sectionSpacing),
+                        content = supportingPane
+                    )
+
+                    // Visual Hinge 2 Spine
+                    TriFoldVerticalHingeSpine(
+                        hingeNumber = 2,
+                        hinge = hinge2,
+                        testTagName = "trifold_hinge_divider_2"
+                    )
+
+                    // Panel 3: Dedicated Live Telemetry & Guard Status Column
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(weights.telemetry)
+                            .fillMaxHeight()
+                            .testTag(telemetryPaneTag),
+                        contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        if (telemetryPane != null) {
+                            telemetryPane()
+                        } else {
+                            item(key = "trifold_default_telemetry_header") {
+                                Surface(
+                                    shape = RoundedCornerShape(22.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "LIVE TELEMETRY",
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = config.formFactorLabel,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

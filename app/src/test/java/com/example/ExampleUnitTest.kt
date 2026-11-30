@@ -898,7 +898,89 @@ class ExampleUnitTest {
             assertTrue(step.heroDrawableRes != 0)
         }
     }
+
+    @OptIn(androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi::class)
+    @Test
+    fun autoLayoutTriFold_detectsDualHingesExtraWideWeightsAndOverrides() {
+        // 1. Hardware Tri-Fold with 2 asymmetric vertical hinges -> THREE_PANE_TRIFOLD + exact clamped weights
+        val triFoldSizeClass = androidx.compose.material3.windowsizeclass.WindowSizeClass.calculateFromSize(
+            androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(1160f), androidx.compose.ui.unit.Dp(820f))
+        )
+        val hardwareTriFold = com.example.ui.AdaptiveWindowConfig.resolve(
+            windowSizeClass = triFoldSizeClass,
+            maxWidthDp = androidx.compose.ui.unit.Dp(1160f),
+            maxHeightDp = androidx.compose.ui.unit.Dp(820f),
+            foldingFeatures = listOf(
+                com.example.ui.FoldingFeatureSnapshot(
+                    isSeparating = true,
+                    isHalfOpened = false,
+                    isVertical = true,
+                    isOccluding = false,
+                    hingeThicknessDp = androidx.compose.ui.unit.Dp(10f),
+                    hingeCenterFraction = 0.66f // Deliberately unsorted to verify deterministic sorting
+                ),
+                com.example.ui.FoldingFeatureSnapshot(
+                    isSeparating = true,
+                    isHalfOpened = false,
+                    isVertical = true,
+                    isOccluding = false,
+                    hingeThicknessDp = androidx.compose.ui.unit.Dp(12f),
+                    hingeCenterFraction = 0.31f
+                )
+            )
+        )
+        assertEquals(com.example.ui.FoldPosture.TRIFOLD_POSTURE, hardwareTriFold.foldPosture)
+        assertEquals(com.example.ui.AdaptivePaneMode.THREE_PANE_TRIFOLD, hardwareTriFold.paneMode)
+        assertTrue(hardwareTriFold.isTriFold)
+        assertEquals(2, hardwareTriFold.hingeCount)
+        assertEquals(0.31f, hardwareTriFold.hinges[0].centerFraction, 0.001f)
+        assertEquals(0.66f, hardwareTriFold.hinges[1].centerFraction, 0.001f)
+        val w = hardwareTriFold.triFoldWeights
+        assertEquals(1.0f, w.primary + w.supporting + w.telemetry, 0.001f)
+        assertTrue(w.primary >= 0.26f && w.supporting >= 0.26f && w.telemetry >= 0.26f)
+        assertTrue(hardwareTriFold.adaptiveLayout.useNavigationRail)
+
+        // 2. Flat Extra-Wide canvas (>= 1100dp) auto-promotes to 3-pane workspace at normal font scale
+        val extraWideSizeClass = androidx.compose.material3.windowsizeclass.WindowSizeClass.calculateFromSize(
+            androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(1220f), androidx.compose.ui.unit.Dp(800f))
+        )
+        val extraWideAuto = com.example.ui.AdaptiveWindowConfig.resolve(
+            windowSizeClass = extraWideSizeClass,
+            maxWidthDp = androidx.compose.ui.unit.Dp(1220f),
+            maxHeightDp = androidx.compose.ui.unit.Dp(800f),
+            fontScale = 1.0f
+        )
+        assertEquals(com.example.ui.AdaptivePaneMode.THREE_PANE_TRIFOLD, extraWideAuto.paneMode)
+        assertTrue(extraWideAuto.isExtraWideCanvas)
+        assertEquals(0, extraWideAuto.hingeCount)
+
+        // 3. Large accessibility font scale (>= 1.35x) on flat extra-wide screen gracefully steps down to 2-pane
+        val extraWideLargeFont = com.example.ui.AdaptiveWindowConfig.resolve(
+            windowSizeClass = extraWideSizeClass,
+            maxWidthDp = androidx.compose.ui.unit.Dp(1220f),
+            maxHeightDp = androidx.compose.ui.unit.Dp(800f),
+            fontScale = 1.45f
+        )
+        assertEquals(com.example.ui.AdaptivePaneMode.TWO_PANE_HORIZONTAL, extraWideLargeFont.paneMode)
+
+        // 4. Live TRIFOLD preview override from a compact phone synthesizes 2 vertical hinges & 3-pane layout
+        val compactSizeClass = androidx.compose.material3.windowsizeclass.WindowSizeClass.calculateFromSize(
+            androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(411f), androidx.compose.ui.unit.Dp(891f))
+        )
+        val overrideTriFold = com.example.ui.AdaptiveWindowConfig.resolve(
+            windowSizeClass = compactSizeClass,
+            maxWidthDp = androidx.compose.ui.unit.Dp(411f),
+            maxHeightDp = androidx.compose.ui.unit.Dp(891f),
+            overrideMode = com.example.ui.AdaptiveLayoutOverride.TRIFOLD
+        )
+        assertTrue(overrideTriFold.isOverridden)
+        assertTrue(overrideTriFold.isTriFold)
+        assertEquals(com.example.ui.FoldPosture.TRIFOLD_POSTURE, overrideTriFold.foldPosture)
+        assertEquals(2, overrideTriFold.hingeCount)
+        assertTrue(overrideTriFold.adaptiveLayout.useNavigationRail)
+    }
 }
+
 
 
 
