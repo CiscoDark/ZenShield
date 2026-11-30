@@ -18,11 +18,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BatteryAlert
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.BatterySaver
+import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PhoneCallback
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.Card
@@ -35,7 +40,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +72,7 @@ enum class RustEngineModule(
     FOCUS_FSM("Focus FSM", "focus_fsm.rs"),
     NOTIF_CLASSIFIER("Notif Classifier", "notif_classifier.rs"),
     CALL_BOUNCER("Call Bouncer", "call_bouncer.rs"),
+    BATTERY_SAVER("Battery Saver", "battery_saver.rs"),
     JNI_BRIDGE("JNI Bridge", "jni_bridge.rs")
 }
 
@@ -211,7 +219,148 @@ fun RustCoreInspectorCard(
                 }
             }
 
-            // 2. Module Selector Chips (focus_fsm.rs | notif_classifier.rs | call_bouncer.rs | jni_bridge.rs)
+            // 1b. Live Rust Battery Saver (<20%) Governor Status & Cadence Strip
+            val isSaverActive = state.isRustBatterySaverActive
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = if (isSaverActive) {
+                    MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                border = BorderStroke(
+                    1.dp,
+                    if (isSaverActive) {
+                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                    }
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("rust_battery_saver_status_panel")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = when {
+                                    state.isDeviceCharging -> Icons.Rounded.BatteryChargingFull
+                                    isSaverActive -> Icons.Rounded.BatterySaver
+                                    state.batteryLevelPercent < 20 -> Icons.Rounded.BatteryAlert
+                                    else -> Icons.Rounded.BatteryStd
+                                },
+                                contentDescription = "Rust Battery Saver State",
+                                tint = if (isSaverActive) {
+                                    MaterialTheme.colorScheme.tertiary
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Column {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "Auto Battery Saver (<20%)",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (isSaverActive) {
+                                            MaterialTheme.colorScheme.tertiary
+                                        } else {
+                                            MaterialTheme.colorScheme.secondaryContainer
+                                        }
+                                    ) {
+                                        Text(
+                                            text = if (isSaverActive) {
+                                                "SAVER • ${state.backgroundFrequencyScalePercent}% FREQ"
+                                            } else {
+                                                "NORMAL • ${state.backgroundFrequencyScalePercent}%"
+                                            },
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (isSaverActive) {
+                                                MaterialTheme.colorScheme.onTertiary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSecondaryContainer
+                                            },
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "Battery: ${state.batteryLevelPercent}%" +
+                                        (if (state.isDeviceCharging) " (Charging)" else "") +
+                                        (if (state.isBatterySimulationOverride) " • Simulated" else " • Live") +
+                                        " • Game ${state.gameDetectorPollIntervalMs / 1000}s • Sched ${state.scheduleWatcherPollIntervalMs / 1000}s • Tick ${state.foregroundTickerIntervalMs / 1000}s",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Switch(
+                            checked = state.autoBatterySaverEnabled,
+                            onCheckedChange = { enabled ->
+                                ExpressiveHaptics.playSpringTap(context)
+                                stateManager.setAutoBatterySaverEnabled(enabled)
+                            },
+                            modifier = Modifier.testTag("switch_rust_auto_battery_saver")
+                        )
+                    }
+
+                    if (state.isBatterySimulationOverride) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    ExpressiveHaptics.playSpringTap(context)
+                                    stateManager.refreshLiveDeviceBattery()
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                modifier = Modifier.testTag("btn_sync_live_battery")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Restore Live Device Battery",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Module Selector Chips (focus_fsm.rs | notif_classifier.rs | call_bouncer.rs | battery_saver.rs | jni_bridge.rs)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -239,6 +388,7 @@ fun RustCoreInspectorCard(
                                     RustEngineModule.FOCUS_FSM -> Icons.Rounded.SportsEsports
                                     RustEngineModule.NOTIF_CLASSIFIER -> Icons.Rounded.Notifications
                                     RustEngineModule.CALL_BOUNCER -> Icons.Rounded.PhoneCallback
+                                    RustEngineModule.BATTERY_SAVER -> Icons.Rounded.BatterySaver
                                     RustEngineModule.JNI_BRIDGE -> Icons.Rounded.Code
                                 },
                                 contentDescription = null,
@@ -491,6 +641,111 @@ fun RustCoreInspectorCard(
                         }
                     }
 
+                    RustEngineModule.BATTERY_SAVER -> {
+                        FilledTonalButton(
+                            onClick = {
+                                ExpressiveHaptics.playSpringTap(context)
+                                val res = stateManager.updateBatteryTelemetry(
+                                    batteryPercent = 15,
+                                    isCharging = false,
+                                    isSimulated = true
+                                )
+                                lastVectorTitle = "RustBatterySaverInterface(15% Unplugged)"
+                                lastLatencyMicros = res.executionMicros
+                                lastRustOutput = buildString {
+                                    appendLine("BatterySaverOutcome {")
+                                    appendLine("  power_state: ${res.powerState.name} (${res.powerState.displayName}),")
+                                    appendLine("  battery_percent: ${res.batteryPercent}% (< ${res.thresholdPercent}% threshold),")
+                                    appendLine("  game_detector_poll_ms: ${res.cadence.gameDetectorPollMs}ms (5x slower),")
+                                    appendLine("  schedule_watcher_poll_ms: ${res.cadence.scheduleWatcherPollMs}ms (4x slower),")
+                                    appendLine("  foreground_ticker_ms: ${res.cadence.foregroundTickerMs}ms,")
+                                    appendLine("  frequency_scale_percent: ${res.cadence.frequencyScalePercent}%")
+                                    append("}")
+                                }
+                            },
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("rust_vector_battery_15")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Simulate 15% Battery (<20%)")
+                        }
+
+                        FilledTonalButton(
+                            onClick = {
+                                ExpressiveHaptics.playSpringTap(context)
+                                val res = stateManager.updateBatteryTelemetry(
+                                    batteryPercent = 65,
+                                    isCharging = false,
+                                    isSimulated = true
+                                )
+                                lastVectorTitle = "RustBatterySaverInterface(65% Unplugged)"
+                                lastLatencyMicros = res.executionMicros
+                                lastRustOutput = buildString {
+                                    appendLine("BatterySaverOutcome {")
+                                    appendLine("  power_state: ${res.powerState.name} (${res.powerState.displayName}),")
+                                    appendLine("  battery_percent: ${res.batteryPercent}% (>= ${res.thresholdPercent}%),")
+                                    appendLine("  game_detector_poll_ms: ${res.cadence.gameDetectorPollMs}ms,")
+                                    appendLine("  schedule_watcher_poll_ms: ${res.cadence.scheduleWatcherPollMs}ms,")
+                                    appendLine("  frequency_scale_percent: ${res.cadence.frequencyScalePercent}%")
+                                    append("}")
+                                }
+                            },
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("rust_vector_battery_65")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Simulate 65% Battery")
+                        }
+
+                        FilledTonalButton(
+                            onClick = {
+                                ExpressiveHaptics.playSpringTap(context)
+                                val res = stateManager.updateBatteryTelemetry(
+                                    batteryPercent = 12,
+                                    isCharging = true,
+                                    isSimulated = true
+                                )
+                                lastVectorTitle = "RustBatterySaverInterface(12% Charging)"
+                                lastLatencyMicros = res.executionMicros
+                                lastRustOutput = buildString {
+                                    appendLine("BatterySaverOutcome {")
+                                    appendLine("  power_state: ${res.powerState.name} (Charging Bypass),")
+                                    appendLine("  battery_percent: ${res.batteryPercent}% (is_charging=true),")
+                                    appendLine("  game_detector_poll_ms: ${res.cadence.gameDetectorPollMs}ms,")
+                                    appendLine("  schedule_watcher_poll_ms: ${res.cadence.scheduleWatcherPollMs}ms,")
+                                    appendLine("  frequency_scale_percent: ${res.cadence.frequencyScalePercent}%")
+                                    append("}")
+                                }
+                            },
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("rust_vector_battery_charging")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Simulate 12% Charging")
+                        }
+                    }
+
                     RustEngineModule.JNI_BRIDGE -> {
                         FilledTonalButton(
                             onClick = {
@@ -643,6 +898,7 @@ fun RustCoreInspectorCard(
                     RustEngineModule.FOCUS_FSM -> SentinalRustCoreBridge.FOCUS_FSM_RS_SNIPPET
                     RustEngineModule.NOTIF_CLASSIFIER -> SentinalRustCoreBridge.NOTIF_CLASSIFIER_RS_SNIPPET
                     RustEngineModule.CALL_BOUNCER -> SentinalRustCoreBridge.CALL_BOUNCER_RS_SNIPPET
+                    RustEngineModule.BATTERY_SAVER -> SentinalRustCoreBridge.BATTERY_SAVER_RS_SNIPPET
                     RustEngineModule.JNI_BRIDGE -> SentinalRustEngineClient.JNI_BRIDGE_RS_SNIPPET
                 }
 

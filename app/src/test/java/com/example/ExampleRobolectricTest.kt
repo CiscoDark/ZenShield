@@ -1056,6 +1056,55 @@ class ExampleRobolectricTest {
         assertEquals(FocusProfile.OFF, stateManager.getActiveProfile())
         assertFalse(stateManager.state.value.isAutoTriggeredBySleepSchedule)
 
+        // Pre-bedtime scenario: Sleep Mode turned on at night BEFORE scheduled bedtime (e.g. Monday 20:45 with 45m timer)
+        // must NOT turn off at 21:30 or before 22:30; it must stay on until the actual sleep schedule ends (Tuesday 07:00)
+        val mondayPreBedtime = (mondayNight.clone() as java.util.Calendar).apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 20)
+            set(java.util.Calendar.MINUTE, 45)
+        }
+        val expectedWakeUpTuesday7am = (mondayNight.clone() as java.util.Calendar).apply {
+            add(java.util.Calendar.DAY_OF_YEAR, 1)
+            set(java.util.Calendar.HOUR_OF_DAY, 7)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        stateManager.setProfile(FocusProfile.SLEEP, com.example.core.DurationOption.FOR_45_MINUTES)
+        stateManager.evaluateSleepSchedule(mondayPreBedtime.timeInMillis)
+        assertEquals(FocusProfile.SLEEP, stateManager.getActiveProfile())
+        assertTrue(stateManager.state.value.isAutoTriggeredBySleepSchedule)
+        assertEquals(expectedWakeUpTuesday7am, stateManager.state.value.expiresAtMillis)
+
+        // Even at 21:45 (when the 45-minute timer would have expired, still before 22:30 bedtime), Sleep Mode stays ON
+        val monday2145 = (mondayNight.clone() as java.util.Calendar).apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 21)
+            set(java.util.Calendar.MINUTE, 45)
+        }
+        assertFalse(stateManager.checkAndExpireIfNeeded(monday2145.timeInMillis))
+        stateManager.evaluateSleepSchedule(monday2145.timeInMillis)
+        assertEquals(FocusProfile.SLEEP, stateManager.getActiveProfile())
+
+        // Still ON inside the sleep schedule at 02:00 AM Tuesday
+        val tuesday2am = (mondayNight.clone() as java.util.Calendar).apply {
+            add(java.util.Calendar.DAY_OF_YEAR, 1)
+            set(java.util.Calendar.HOUR_OF_DAY, 2)
+            set(java.util.Calendar.MINUTE, 0)
+        }
+        stateManager.evaluateSleepSchedule(tuesday2am.timeInMillis)
+        assertEquals(FocusProfile.SLEEP, stateManager.getActiveProfile())
+
+        // Turns OFF once the actual sleep schedule is over (Tuesday 07:30 AM)
+        stateManager.evaluateSleepSchedule(tuesdayMorning.timeInMillis)
+        assertEquals(FocusProfile.OFF, stateManager.getActiveProfile())
+
+        // Also verify manual turn-off while active at night before bedtime works immediately
+        stateManager.setProfile(FocusProfile.SLEEP)
+        stateManager.evaluateSleepSchedule(mondayPreBedtime.timeInMillis)
+        assertEquals(FocusProfile.SLEEP, stateManager.getActiveProfile())
+        stateManager.setProfile(FocusProfile.OFF)
+        assertEquals(FocusProfile.OFF, stateManager.getActiveProfile())
+
         stateManager.setSleepScheduleEnabled(false)
         stateManager.setProfile(FocusProfile.OFF)
     }
@@ -1121,6 +1170,84 @@ class ExampleRobolectricTest {
             com.example.core.NotificationCategory.DIRECT_MESSAGES,
             com.example.core.NotificationPriorityLevel.HIGH
         )
+    }
+
+    @Test
+    fun `manifest declares internet and network state permissions for BYOK Gemini API`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val packageInfo = context.packageManager.getPackageInfo(
+            context.packageName,
+            android.content.pm.PackageManager.GET_PERMISSIONS
+        )
+        val requestedPermissions = packageInfo.requestedPermissions?.toSet().orEmpty()
+        assertTrue(
+            "AndroidManifest.xml must declare android.permission.INTERNET",
+            requestedPermissions.contains(android.Manifest.permission.INTERNET)
+        )
+        assertTrue(
+            "AndroidManifest.xml must declare android.permission.ACCESS_NETWORK_STATE",
+            requestedPermissions.contains(android.Manifest.permission.ACCESS_NETWORK_STATE)
+        )
+    }
+
+    @Test
+    fun `zenShieldNotificationListenerService intercepts incoming notifications for AI engine`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val stateManager = FocusStateManager.getInstance(context)
+        com.example.services.ZenShieldNotificationListenerService.clearRecordedAiIntercepts()
+
+        stateManager.setProfile(FocusProfile.WORK, DurationOption.FOR_ONE_HOUR)
+        stateManager.setGlobalFocusRulesEnabled(true)
+        stateManager.applyGlobalFocusRulePreset("BALANCED")
+
+        val service = org.robolectric.Robolectric.buildService(
+            com.example.services.ZenShieldNotificationListenerService::class.java
+        ).create().get()
+
+        val notification = androidx.core.app.NotificationCompat.Builder(context, "test_channel")
+            .setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setCategory(android.app.Notification.CATEGORY_MESSAGE)
+            .setContentTitle("Elena Rostova (#release-ops)")
+            .setContentText("Can you sign off on the production rollout checklist?")
+            .setStyle(
+                androidx.core.app.NotificationCompat.BigTextStyle()
+                    .bigText("Can you sign off on the production rollout checklist before 4 PM?")
+            )
+            .build()
+
+        @Suppress("DEPRECATION")
+        val sbn = android.service.notification.StatusBarNotification(
+            "com.slack",
+            "com.slack",
+            901,
+            "tag_ai_1",
+            1000,
+            1000,
+            0,
+            notification,
+            android.os.Process.myUserHandle(),
+            System.currentTimeMillis()
+        )
+
+        val intercepted = service.interceptNotificationForAiEngine(sbn, context)
+        org.junit.Assert.assertNotNull(intercepted)
+        assertEquals("Slack", intercepted!!.appName)
+        assertEquals("com.slack", intercepted.packageName)
+        assertEquals("Elena Rostova (#release-ops)", intercepted.senderOrTitle)
+        assertEquals(
+            "Can you sign off on the production rollout checklist before 4 PM?",
+            intercepted.messageBody
+        )
+        assertEquals(
+            com.example.core.NotificationCategory.WORK_AND_CALENDAR,
+            intercepted.classifiedCategory
+        )
+        assertTrue(intercepted.toAiEnginePromptLine().contains("NOTIFICATION_INTERCEPTED"))
+        assertTrue(
+            com.example.services.ZenShieldNotificationListenerService.interceptedNotificationsFlow.value.isNotEmpty()
+        )
+
+        stateManager.setProfile(FocusProfile.OFF)
     }
 }
 

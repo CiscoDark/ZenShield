@@ -71,7 +71,7 @@ data class PendingVoipReply(
  *    strictly native RemoteInput messaging).
  * 4. Per-profile whitelisting, Smart Urgent Scanner (OTPs, 2FA, logistics), and notification suppression.
  */
-class NotificationGuardService : NotificationListenerService() {
+open class NotificationGuardService : NotificationListenerService() {
 
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
@@ -286,6 +286,15 @@ class NotificationGuardService : NotificationListenerService() {
             activelyDecliningCalls[sessionKey] = now
             activelyDecliningCalls[sbn.key] = now
             notificationKeyToSessionKey[sbn.key] = sessionKey
+            ZenShieldNotificationListenerService.recordInterceptedForAiEngine(
+                ZenShieldNotificationListenerService.extractNotificationForAiEngine(
+                    context = applicationContext,
+                    sbn = sbn,
+                    stateManager = stateManager,
+                    isCallBounce = true,
+                    isVoipCall = false
+                )
+            )
             stateManager.incrementShieldedCall(callerLabel = callerName, isVoip = false)
 
             // Record in recently bounced list for post-decline missed call suppression (Zero-Trace Cleanup)
@@ -417,6 +426,15 @@ class NotificationGuardService : NotificationListenerService() {
             activelyDecliningCalls[sbn.key] = now
             notificationKeyToSessionKey[sbn.key] = sessionKey
             if (!isCallerIdentityJustResolved) {
+                ZenShieldNotificationListenerService.recordInterceptedForAiEngine(
+                    ZenShieldNotificationListenerService.extractNotificationForAiEngine(
+                        context = applicationContext,
+                        sbn = sbn,
+                        stateManager = stateManager,
+                        isCallBounce = true,
+                        isVoipCall = true
+                    )
+                )
                 stateManager.incrementShieldedCall(callerLabel = callerName, isVoip = true)
             }
 
@@ -498,21 +516,35 @@ class NotificationGuardService : NotificationListenerService() {
             return
         }
 
-        // B. Smart Breakthrough Scanner (OTP, 2FA, Logistics, Urgent Keywords)
+        // B. Smart Breakthrough Scanner & ZenShield AI Notification Payload Extraction
         val extras = sbn.notification?.extras
-        val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
+        val resolvedAppName = ZenShieldNotificationListenerService.resolveReadableAppName(applicationContext, sbn.packageName)
+        val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+            ?: ZenShieldNotificationListenerService.extractSenderOrTitle(sbn.notification, resolvedAppName)
         val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: ""
         val bigText = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString() ?: ""
-        val combinedContent = "$title $text $bigText".lowercase(Locale.ROOT)
-        val sourceLabel = title.ifBlank { sbn.packageName }
+        val richMessageBody = ZenShieldNotificationListenerService.extractRichMessageBody(sbn.notification)
+            .ifBlank { "$text $bigText".trim() }
+        val combinedContent = "$title $richMessageBody".lowercase(Locale.ROOT)
+        val sourceLabel = title.ifBlank { resolvedAppName }
 
-        // Categorize incoming notification and resolve user-defined Priority Level & Global Focus Rule Action
+        // Categorize incoming notification, persist rich content for the ZenShield AI engine,
+        // and resolve user-defined Priority Level & Global Focus Rule Action
         val ruleAction = stateManager.evaluateAndRecordCategorizedNotification(
             packageName = sbn.packageName,
-            appLabel = sourceLabel,
+            appLabel = resolvedAppName,
             androidCategory = sbn.notification?.category,
             title = title,
-            text = "$text $bigText".trim()
+            text = richMessageBody
+        )
+        ZenShieldNotificationListenerService.recordInterceptedForAiEngine(
+            ZenShieldNotificationListenerService.extractNotificationForAiEngine(
+                context = applicationContext,
+                sbn = sbn,
+                stateManager = stateManager,
+                isCallBounce = false,
+                isVoipCall = false
+            )
         )
 
         val isUrgentBreakthrough = stateManager.state.value.smartUrgentBreakthroughEnabled &&
@@ -533,7 +565,8 @@ class NotificationGuardService : NotificationListenerService() {
                 GlobalFocusRuleAction.MUTE_SILENT -> {
                     stateManager.incrementShieldedNotification(
                         sourceApp = sourceLabel,
-                        detail = "Muted audio & heads-up banner via Global Priority Rule"
+                        detail = richMessageBody.ifBlank { "Muted audio & heads-up banner via Global Priority Rule" },
+                        alsoLogToRoom = false
                     )
                     try {
                         snoozeNotification(sbn.key, 60_000L)
@@ -554,11 +587,14 @@ class NotificationGuardService : NotificationListenerService() {
         // D. Zero-Trace Immediate Dismissal (Clean silence & dismissal without replying to text messages)
         stateManager.incrementShieldedNotification(
             sourceApp = sourceLabel,
-            detail = if (stateManager.state.value.globalFocusRulesEnabled) {
-                "Hidden & dismissed via Global Priority Rule"
-            } else {
-                "Silenced & dismissed without auto-reply"
-            }
+            detail = richMessageBody.ifBlank {
+                if (stateManager.state.value.globalFocusRulesEnabled) {
+                    "Hidden & dismissed via Global Priority Rule"
+                } else {
+                    "Silenced & dismissed without auto-reply"
+                }
+            },
+            alsoLogToRoom = false
         )
         try {
             cancelNotification(sbn.key)

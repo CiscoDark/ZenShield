@@ -9,6 +9,9 @@
 
 use std::ffi::{c_char, c_void, CStr, CString};
 
+use crate::battery_saver::{
+    evaluate_battery_saver_state, BatterySaverConfig, EnginePowerState,
+};
 use crate::call_bouncer::{
     evaluate_incoming_call, normalize_caller_lookup_key, CallFilterAction, CallPolicyConfig,
 };
@@ -239,6 +242,8 @@ pub unsafe extern "system" fn Java_com_example_core_jni_SentinalRustJniNative_na
             Some(declined_pkg_str)
         },
         manually_dismissed_gaming_whilst_in_game: manually_dismissed_gaming_whilst_in_game != JNI_FALSE,
+        power_state: EnginePowerState::Normal,
+        battery_percent: 100,
     };
 
     let event = match event_type_ordinal {
@@ -295,6 +300,18 @@ pub unsafe extern "system" fn Java_com_example_core_jni_SentinalRustJniNative_na
                 focus_mode_to_ordinal(*mode),
                 duration_minutes,
                 trigger_source
+            ),
+            EngineCommand::SetBackgroundProcessingCadence {
+                power_state,
+                game_detector_poll_ms,
+                schedule_watcher_poll_ms,
+                foreground_ticker_ms,
+            } => format!(
+                "SetBackgroundProcessingCadence:{}:{}:{}:{}",
+                power_state.to_ordinal(),
+                game_detector_poll_ms,
+                schedule_watcher_poll_ms,
+                foreground_ticker_ms
             ),
         })
         .collect();
@@ -497,6 +514,57 @@ pub unsafe extern "system" fn Java_com_example_core_jni_SentinalRustJniNative_na
         decision.updated_last_call_timestamp_ms.unwrap_or(0),
         decision.updated_last_auto_reply_timestamp_ms.unwrap_or(0),
         decision.reason
+    );
+
+    rust_to_jstring(env, &wire)
+}
+
+// =============================================================================
+// 6. JNI EXPORT: Battery Saver & Background Processing Cadence Governor
+//    Kotlin: external fun nativeEvaluateBatterySaver(
+//        batteryPercent: Int,
+//        isCharging: Boolean,
+//        autoBatterySaverEnabled: Boolean,
+//        thresholdPercent: Int,
+//        forceBatterySaver: Boolean
+//    ): String
+//
+//    Returns pipe-delimited wire payload:
+//    "powerStateOrd|batteryPercent|isCharging|thresholdPercent|gamePollMs|schedulePollMs|tickerMs|freqScalePct|reason"
+// =============================================================================
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_example_core_jni_SentinalRustJniNative_nativeEvaluateBatterySaver(
+    env: *mut JNIEnv,
+    _class: jclass,
+    battery_percent: jint,
+    is_charging: jboolean,
+    auto_battery_saver_enabled: jboolean,
+    threshold_percent: jint,
+    force_battery_saver: jboolean,
+) -> jstring {
+    let config = BatterySaverConfig {
+        auto_battery_saver_enabled: auto_battery_saver_enabled != JNI_FALSE,
+        threshold_percent: threshold_percent.clamp(1, 100) as u8,
+        force_battery_saver: force_battery_saver != JNI_FALSE,
+    };
+
+    let outcome = evaluate_battery_saver_state(
+        battery_percent.clamp(0, 100) as u8,
+        is_charging != JNI_FALSE,
+        &config,
+    );
+
+    let wire = format!(
+        "{}|{}|{}|{}|{}|{}|{}|{}|{}",
+        outcome.power_state.to_ordinal(),
+        outcome.battery_percent,
+        if outcome.is_charging { 1 } else { 0 },
+        outcome.threshold_percent,
+        outcome.cadence.game_detector_poll_ms,
+        outcome.cadence.schedule_watcher_poll_ms,
+        outcome.cadence.foreground_ticker_ms,
+        outcome.cadence.frequency_scale_percent,
+        outcome.reason.replace('|', "/")
     );
 
     rust_to_jstring(env, &wire)

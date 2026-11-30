@@ -205,13 +205,22 @@ class ZenShieldForegroundService : Service() {
                 }
 
                 tickCounter++
-                // Update every second only during the 15s game-exit grace badge, or every 15s for the progress bar.
+                val baseTickerMs = stateManager.getEffectiveForegroundTickerIntervalMs()
+                val inFinalTenSeconds = expiryTime != null && expiryTime > 0L &&
+                    (expiryTime - System.currentTimeMillis()) <= 10_000L
+                val effectiveTickMs = if (state.gameExitCountdownSeconds != null || inFinalTenSeconds) {
+                    1000L
+                } else {
+                    baseTickerMs
+                }
+                val progressUpdateModulo = if (effectiveTickMs >= 5000L) 6 else 15
+                // Update every second only during the 15s game-exit grace badge, or periodically for the progress bar.
                 // Second-by-second timer digits are ticked natively by Android SystemUI Chronometer!
-                if (state.gameExitCountdownSeconds != null || (expiryTime != null && tickCounter % 15 == 0)) {
+                if (state.gameExitCountdownSeconds != null || (expiryTime != null && tickCounter % progressUpdateModulo == 0)) {
                     publishNotificationUpdate(state, stateManager.weeklyStatsFlow.value)
                 }
 
-                delay(1000L)
+                delay(effectiveTickMs)
             }
         }
     }

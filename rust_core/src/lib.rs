@@ -1,10 +1,12 @@
 //! Sentinal Rust Core Library (`sentinal_rust_core`)
 //!
-//! Exposes the 3 core deterministic engines:
+//! Exposes the 4 core deterministic engines:
 //! 1. `focus_fsm`: Focus State Machine & Schedule Evaluation Engine
 //! 2. `notif_classifier`: Notification Priority Classifier & Focus Rules Engine
 //! 3. `call_bouncer`: Call Bouncer Cooldown & Repeat-Caller Matcher
+//! 4. `battery_saver`: Low-Battery (<20%) Battery Saver & Background Cadence Governor
 
+pub mod battery_saver;
 pub mod call_bouncer;
 pub mod focus_fsm;
 pub mod jni_bridge;
@@ -12,6 +14,7 @@ pub mod notif_classifier;
 
 #[cfg(test)]
 mod tests {
+    use super::battery_saver::*;
     use super::call_bouncer::*;
     use super::focus_fsm::*;
     use super::notif_classifier::*;
@@ -129,5 +132,58 @@ mod tests {
         );
         assert_eq!(second.filter_action, CallFilterAction::AllowRingBreakthrough);
         assert!(!second.dispatch_auto_reply);
+    }
+
+    #[test]
+    fn test_battery_saver_reduces_background_frequency_below_20_percent() {
+        let cfg = BatterySaverConfig::default();
+
+        // Exactly 20% unplugged stays Normal
+        let at_20 = evaluate_battery_saver_state(20, false, &cfg);
+        assert_eq!(at_20.power_state, EnginePowerState::Normal);
+        assert_eq!(at_20.cadence.game_detector_poll_ms, NORMAL_GAME_DETECTOR_POLL_MS);
+        assert_eq!(at_20.cadence.schedule_watcher_poll_ms, NORMAL_SCHEDULE_WATCHER_POLL_MS);
+        assert_eq!(at_20.cadence.frequency_scale_percent, 100);
+
+        // 19% unplugged enters BatterySaver and throttles background polling
+        let at_19 = evaluate_battery_saver_state(19, false, &cfg);
+        assert_eq!(at_19.power_state, EnginePowerState::BatterySaver);
+        assert_eq!(
+            at_19.cadence.game_detector_poll_ms,
+            BATTERY_SAVER_GAME_DETECTOR_POLL_MS
+        );
+        assert_eq!(
+            at_19.cadence.schedule_watcher_poll_ms,
+            BATTERY_SAVER_SCHEDULE_WATCHER_POLL_MS
+        );
+        assert_eq!(at_19.cadence.foreground_ticker_ms, BATTERY_SAVER_FOREGROUND_TICK_MS);
+        assert_eq!(at_19.cadence.frequency_scale_percent, 20);
+
+        // 15% while charging restores Normal cadence
+        let charging_15 = evaluate_battery_saver_state(15, true, &cfg);
+        assert_eq!(charging_15.power_state, EnginePowerState::Normal);
+        assert_eq!(charging_15.cadence.frequency_scale_percent, 100);
+
+        // Focus FSM transition via BatteryLevelObserved
+        let initial = FocusEngineState::default();
+        let outcome = step_focus_state_machine(
+            &initial,
+            FocusEvent::BatteryLevelObserved {
+                battery_percent: 14,
+                is_charging: false,
+                auto_battery_saver_enabled: true,
+            },
+        );
+        assert_eq!(outcome.state.power_state, EnginePowerState::BatterySaver);
+        assert_eq!(outcome.state.battery_percent, 14);
+        assert!(outcome.commands.iter().any(|cmd| matches!(
+            cmd,
+            EngineCommand::SetBackgroundProcessingCadence {
+                power_state: EnginePowerState::BatterySaver,
+                game_detector_poll_ms: BATTERY_SAVER_GAME_DETECTOR_POLL_MS,
+                schedule_watcher_poll_ms: BATTERY_SAVER_SCHEDULE_WATCHER_POLL_MS,
+                foreground_ticker_ms: BATTERY_SAVER_FOREGROUND_TICK_MS,
+            }
+        )));
     }
 }

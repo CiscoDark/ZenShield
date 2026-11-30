@@ -427,6 +427,76 @@ class ExampleUnitTest {
         )
         assertTrue(secondCallAt6Min.reason.contains("600s"))
     }
+
+    @Test
+    fun rustEngineBatterySaver_reducesBackgroundProcessingFrequencyBelow20Percent() {
+        val rustClient = com.example.core.jni.SentinalRustEngineClient.getInstance()
+        val batteryInterface: com.example.core.jni.RustBatterySaverInterface = rustClient
+        val fsmInterface: com.example.core.jni.RustFocusStateMachineInterface = rustClient
+
+        // 1. Exactly 20% unplugged stays in NORMAL power state (full background frequency)
+        val at20 = batteryInterface.evaluateBatterySaver(
+            batteryPercent = 20,
+            isCharging = false
+        )
+        assertEquals(com.example.core.SentinalRustCoreBridge.RustEnginePowerState.NORMAL, at20.powerState)
+        assertEquals(com.example.core.SentinalRustCoreBridge.NORMAL_GAME_DETECTOR_POLL_MS, at20.cadence.gameDetectorPollMs)
+        assertEquals(com.example.core.SentinalRustCoreBridge.NORMAL_SCHEDULE_WATCHER_POLL_MS, at20.cadence.scheduleWatcherPollMs)
+        assertEquals(com.example.core.SentinalRustCoreBridge.NORMAL_FOREGROUND_TICK_MS, at20.cadence.foregroundTickerMs)
+        assertEquals(100, at20.cadence.frequencyScalePercent)
+
+        // 2. Dropping strictly below 20% (19% unplugged) enters BATTERY_SAVER and reduces frequency by 80%
+        val at19 = batteryInterface.evaluateBatterySaver(
+            batteryPercent = 19,
+            isCharging = false
+        )
+        assertEquals(com.example.core.SentinalRustCoreBridge.RustEnginePowerState.BATTERY_SAVER, at19.powerState)
+        assertEquals(com.example.core.SentinalRustCoreBridge.BATTERY_SAVER_GAME_DETECTOR_POLL_MS, at19.cadence.gameDetectorPollMs)
+        assertEquals(com.example.core.SentinalRustCoreBridge.BATTERY_SAVER_SCHEDULE_WATCHER_POLL_MS, at19.cadence.scheduleWatcherPollMs)
+        assertEquals(com.example.core.SentinalRustCoreBridge.BATTERY_SAVER_FOREGROUND_TICK_MS, at19.cadence.foregroundTickerMs)
+        assertEquals(20, at19.cadence.frequencyScalePercent)
+        assertTrue(at19.cadence.gameDetectorPollMs > at20.cadence.gameDetectorPollMs)
+        assertTrue(at19.cadence.scheduleWatcherPollMs > at20.cadence.scheduleWatcherPollMs)
+
+        // 3. Plugged in / charging at 12% restores NORMAL cadence
+        val chargingAt12 = batteryInterface.evaluateBatterySaver(
+            batteryPercent = 12,
+            isCharging = true
+        )
+        assertEquals(com.example.core.SentinalRustCoreBridge.RustEnginePowerState.NORMAL, chargingAt12.powerState)
+        assertEquals(100, chargingAt12.cadence.frequencyScalePercent)
+
+        // 4. JNI wire codec round-trip for nativeEvaluateBatterySaver
+        val encodedWire = com.example.core.jni.SentinalRustJniWireCodec.encodeBatterySaverOutcomeToWire(at19)
+        val decodedOutcome = com.example.core.jni.SentinalRustJniWireCodec.decodeBatterySaverOutcomeFromWire(encodedWire)
+        assertEquals(com.example.core.SentinalRustCoreBridge.RustEnginePowerState.BATTERY_SAVER, decodedOutcome.powerState)
+        assertEquals(19, decodedOutcome.batteryPercent)
+        assertEquals(5_000L, decodedOutcome.cadence.gameDetectorPollMs)
+        assertEquals(60_000L, decodedOutcome.cadence.scheduleWatcherPollMs)
+        assertEquals(20, decodedOutcome.cadence.frequencyScalePercent)
+
+        // 5. Rust Focus FSM transitions to BATTERY_SAVER and emits SetBackgroundProcessingCadence on BatteryLevelObserved(14%)
+        val initialFsm = com.example.core.SentinalRustCoreBridge.RustFocusEngineState(
+            activeMode = FocusProfile.WORK
+        )
+        val fsmOutcome = fsmInterface.stepStateMachine(
+            current = initialFsm,
+            event = com.example.core.SentinalRustCoreBridge.RustFocusEvent.BatteryLevelObserved(
+                batteryPercent = 14,
+                isCharging = false,
+                autoBatterySaverEnabled = true
+            )
+        )
+        assertEquals(com.example.core.SentinalRustCoreBridge.RustEnginePowerState.BATTERY_SAVER, fsmOutcome.state.powerState)
+        assertEquals(14, fsmOutcome.state.batteryPercent)
+        val cadenceCmd = fsmOutcome.commands
+            .filterIsInstance<com.example.core.SentinalRustCoreBridge.RustEngineCommand.SetBackgroundProcessingCadence>()
+            .single()
+        assertEquals(com.example.core.SentinalRustCoreBridge.RustEnginePowerState.BATTERY_SAVER, cadenceCmd.powerState)
+        assertEquals(5_000L, cadenceCmd.gameDetectorPollMs)
+        assertEquals(60_000L, cadenceCmd.scheduleWatcherPollMs)
+        assertEquals(5_000L, cadenceCmd.foregroundTickerMs)
+    }
 }
 
 

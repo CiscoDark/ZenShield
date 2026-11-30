@@ -9,14 +9,25 @@ import java.util.Locale
  * 1. `focus_fsm.rs`: Deterministic Focus State Machine & Schedule Evaluation Engine
  * 2. `notif_classifier.rs`: Notification Priority Classifier & Global Focus Rules Engine
  * 3. `call_bouncer.rs`: Call Bouncer Cooldown & Repeat-Caller Matcher
+ * 4. `battery_saver.rs`: Low-Battery (<20%) Battery Saver & Background Cadence Governor
  */
 object SentinalRustCoreBridge {
 
     const val CRATE_NAME = "sentinal_rust_core"
-    const val CRATE_VERSION = "1.0.0"
+    const val CRATE_VERSION = "1.1.0"
     const val REPEAT_CALLER_WINDOW_MS = 180_000L
     const val AUTO_REPLY_COOLDOWN_MS = 180_000L
     const val OUTGOING_CALL_EXEMPTION_MS = 600_000L
+
+    const val BATTERY_SAVER_THRESHOLD_PERCENT = 20
+    const val NORMAL_GAME_DETECTOR_POLL_MS = 1_000L
+    const val BATTERY_SAVER_GAME_DETECTOR_POLL_MS = 5_000L
+    const val NORMAL_SCHEDULE_WATCHER_POLL_MS = 15_000L
+    const val BATTERY_SAVER_SCHEDULE_WATCHER_POLL_MS = 60_000L
+    const val NORMAL_FOREGROUND_TICK_MS = 1_000L
+    const val BATTERY_SAVER_FOREGROUND_TICK_MS = 5_000L
+    const val NORMAL_FREQUENCY_SCALE_PERCENT = 100
+    const val BATTERY_SAVER_FREQUENCY_SCALE_PERCENT = 20
 
     // =========================================================================
     // ENGINE 1: FOCUS STATE MACHINE & SCHEDULE EVALUATION ENGINE (focus_fsm.rs)
@@ -36,7 +47,9 @@ object SentinalRustCoreBridge {
         val pendingGamePackage: String? = null,
         val pendingGameCountdownSec: Int? = null,
         val declinedGamePackageForSession: String? = null,
-        val manuallyDismissedGamingWhilstInGame: Boolean = false
+        val manuallyDismissedGamingWhilstInGame: Boolean = false,
+        val powerState: RustEnginePowerState = RustEnginePowerState.NORMAL,
+        val batteryPercent: Int = 100
     ) {
         companion object {
             fun fromSessionState(state: FocusSessionState): RustFocusEngineState {
@@ -54,7 +67,13 @@ object SentinalRustCoreBridge {
                     pendingGamePackage = state.pendingGameActivationPackage,
                     pendingGameCountdownSec = state.pendingGameCountdownSeconds,
                     declinedGamePackageForSession = state.declinedGamePackageForSession,
-                    manuallyDismissedGamingWhilstInGame = state.manuallyDismissedGamingWhilstInGame
+                    manuallyDismissedGamingWhilstInGame = state.manuallyDismissedGamingWhilstInGame,
+                    powerState = if (state.isRustBatterySaverActive) {
+                        RustEnginePowerState.BATTERY_SAVER
+                    } else {
+                        RustEnginePowerState.NORMAL
+                    },
+                    batteryPercent = state.batteryLevelPercent
                 )
             }
         }
@@ -92,6 +111,12 @@ object SentinalRustCoreBridge {
             val dismissedWindowStartMs: Long? = null,
             val nowMs: Long = System.currentTimeMillis()
         ) : RustFocusEvent
+
+        data class BatteryLevelObserved(
+            val batteryPercent: Int,
+            val isCharging: Boolean = false,
+            val autoBatterySaverEnabled: Boolean = true
+        ) : RustFocusEvent
     }
 
     sealed interface RustEngineCommand {
@@ -106,6 +131,12 @@ object SentinalRustCoreBridge {
             val mode: FocusProfile,
             val durationMinutes: Int,
             val triggerSource: String
+        ) : RustEngineCommand
+        data class SetBackgroundProcessingCadence(
+            val powerState: RustEnginePowerState,
+            val gameDetectorPollMs: Long,
+            val scheduleWatcherPollMs: Long,
+            val foregroundTickerMs: Long
         ) : RustEngineCommand
     }
 
@@ -339,6 +370,26 @@ object SentinalRustCoreBridge {
                     }
                     current to "Schedule evaluated -> Outside window, no transition"
                 }
+            }
+
+            is RustFocusEvent.BatteryLevelObserved -> {
+                val decision = evaluateBatterySaverState(
+                    batteryPercent = event.batteryPercent,
+                    isCharging = event.isCharging,
+                    config = RustBatterySaverConfig(
+                        autoBatterySaverEnabled = event.autoBatterySaverEnabled
+                    )
+                )
+                commands += RustEngineCommand.SetBackgroundProcessingCadence(
+                    powerState = decision.powerState,
+                    gameDetectorPollMs = decision.cadence.gameDetectorPollMs,
+                    scheduleWatcherPollMs = decision.cadence.scheduleWatcherPollMs,
+                    foregroundTickerMs = decision.cadence.foregroundTickerMs
+                )
+                current.copy(
+                    powerState = decision.powerState,
+                    batteryPercent = decision.batteryPercent
+                ) to "BatteryLevelObserved(${decision.batteryPercent}%, charging=${decision.isCharging}) -> ${decision.powerState.displayName} (game_poll=${decision.cadence.gameDetectorPollMs}ms, sched_poll=${decision.cadence.scheduleWatcherPollMs}ms)"
             }
         }
 
@@ -630,6 +681,134 @@ object SentinalRustCoreBridge {
     }
 
     // =========================================================================
+    // ENGINE 4: BATTERY SAVER & BACKGROUND CADENCE GOVERNOR (battery_saver.rs)
+    // =========================================================================
+
+    enum class RustEnginePowerState(val ordinalValue: Int, val displayName: String) {
+        NORMAL(0, "Normal"),
+        BATTERY_SAVER(1, "Battery Saver");
+
+        companion object {
+            fun fromOrdinal(ordinal: Int): RustEnginePowerState = when (ordinal) {
+                1 -> BATTERY_SAVER
+                else -> NORMAL
+            }
+        }
+    }
+
+    data class RustBatterySaverConfig(
+        val autoBatterySaverEnabled: Boolean = true,
+        val thresholdPercent: Int = BATTERY_SAVER_THRESHOLD_PERCENT,
+        val forceBatterySaver: Boolean = false
+    )
+
+    data class RustBackgroundProcessingCadence(
+        val gameDetectorPollMs: Long,
+        val scheduleWatcherPollMs: Long,
+        val foregroundTickerMs: Long,
+        val frequencyScalePercent: Int
+    ) {
+        companion object {
+            fun normal() = RustBackgroundProcessingCadence(
+                gameDetectorPollMs = NORMAL_GAME_DETECTOR_POLL_MS,
+                scheduleWatcherPollMs = NORMAL_SCHEDULE_WATCHER_POLL_MS,
+                foregroundTickerMs = NORMAL_FOREGROUND_TICK_MS,
+                frequencyScalePercent = NORMAL_FREQUENCY_SCALE_PERCENT
+            )
+
+            fun batterySaver() = RustBackgroundProcessingCadence(
+                gameDetectorPollMs = BATTERY_SAVER_GAME_DETECTOR_POLL_MS,
+                scheduleWatcherPollMs = BATTERY_SAVER_SCHEDULE_WATCHER_POLL_MS,
+                foregroundTickerMs = BATTERY_SAVER_FOREGROUND_TICK_MS,
+                frequencyScalePercent = BATTERY_SAVER_FREQUENCY_SCALE_PERCENT
+            )
+        }
+    }
+
+    data class RustBatterySaverOutcome(
+        val powerState: RustEnginePowerState,
+        val batteryPercent: Int,
+        val isCharging: Boolean,
+        val thresholdPercent: Int,
+        val cadence: RustBackgroundProcessingCadence,
+        val reason: String,
+        val executionMicros: Long = 1L
+    )
+
+    fun evaluateBatterySaverState(
+        batteryPercent: Int,
+        isCharging: Boolean,
+        config: RustBatterySaverConfig = RustBatterySaverConfig()
+    ): RustBatterySaverOutcome {
+        val startNs = System.nanoTime()
+        val clampedBattery = batteryPercent.coerceIn(0, 100)
+        val clampedThreshold = config.thresholdPercent.coerceIn(1, 100)
+
+        if (config.forceBatterySaver) {
+            val elapsedMicros = ((System.nanoTime() - startNs) / 1_000L).coerceAtLeast(1L)
+            return RustBatterySaverOutcome(
+                powerState = RustEnginePowerState.BATTERY_SAVER,
+                batteryPercent = clampedBattery,
+                isCharging = isCharging,
+                thresholdPercent = clampedThreshold,
+                cadence = RustBackgroundProcessingCadence.batterySaver(),
+                reason = "Battery Saver manually forced — background polling reduced to 20% frequency",
+                executionMicros = elapsedMicros
+            )
+        }
+
+        if (!config.autoBatterySaverEnabled) {
+            val elapsedMicros = ((System.nanoTime() - startNs) / 1_000L).coerceAtLeast(1L)
+            return RustBatterySaverOutcome(
+                powerState = RustEnginePowerState.NORMAL,
+                batteryPercent = clampedBattery,
+                isCharging = isCharging,
+                thresholdPercent = clampedThreshold,
+                cadence = RustBackgroundProcessingCadence.normal(),
+                reason = "Auto Battery Saver disabled — running full background cadence",
+                executionMicros = elapsedMicros
+            )
+        }
+
+        if (isCharging) {
+            val elapsedMicros = ((System.nanoTime() - startNs) / 1_000L).coerceAtLeast(1L)
+            return RustBatterySaverOutcome(
+                powerState = RustEnginePowerState.NORMAL,
+                batteryPercent = clampedBattery,
+                isCharging = true,
+                thresholdPercent = clampedThreshold,
+                cadence = RustBackgroundProcessingCadence.normal(),
+                reason = "Device charging — full background processing cadence active",
+                executionMicros = elapsedMicros
+            )
+        }
+
+        if (clampedBattery < clampedThreshold) {
+            val elapsedMicros = ((System.nanoTime() - startNs) / 1_000L).coerceAtLeast(1L)
+            return RustBatterySaverOutcome(
+                powerState = RustEnginePowerState.BATTERY_SAVER,
+                batteryPercent = clampedBattery,
+                isCharging = false,
+                thresholdPercent = clampedThreshold,
+                cadence = RustBackgroundProcessingCadence.batterySaver(),
+                reason = "Battery below ${clampedThreshold}% threshold — Battery Saver active (background frequency reduced by 80%)",
+                executionMicros = elapsedMicros
+            )
+        }
+
+        val elapsedMicros = ((System.nanoTime() - startNs) / 1_000L).coerceAtLeast(1L)
+        return RustBatterySaverOutcome(
+            powerState = RustEnginePowerState.NORMAL,
+            batteryPercent = clampedBattery,
+            isCharging = false,
+            thresholdPercent = clampedThreshold,
+            cadence = RustBackgroundProcessingCadence.normal(),
+            reason = "Battery at or above ${clampedThreshold}% — normal background processing cadence",
+            executionMicros = elapsedMicros
+        )
+    }
+
+    // =========================================================================
     // EMBEDDED PORTABLE RUST CRATE SOURCE PREVIEWS FOR IN-APP INSPECTOR
     // =========================================================================
 
@@ -648,7 +827,8 @@ pub fn step_focus_state_machine(
 ) -> TransitionOutcome {
     // Pure algebraic transition:
     // ManualSetMode | QuickTileToggle | ForegroundAppObserved
-    // ConfirmPendingGamePrompt | DeclinePendingGamePrompt | EvaluateScheduleBoundary
+    // ConfirmPendingGamePrompt | DeclinePendingGamePrompt
+    // EvaluateScheduleBoundary | BatteryLevelObserved
     // -> TransitionOutcome { state, commands, summary }
 }
 """.trimIndent()
@@ -682,5 +862,25 @@ pub fn evaluate_incoming_call(
     last_auto_reply_to_caller_ms: Option<i64>,
     now_ms: i64, policy: &CallPolicyConfig,
 ) -> CallBounceDecision { /* E.164 trailing-9 key + breakthrough + cooldown */ }
+""".trimIndent()
+
+    val BATTERY_SAVER_RS_SNIPPET = """
+// /rust_core/src/battery_saver.rs
+pub const BATTERY_SAVER_THRESHOLD_PERCENT: u8 = 20;
+pub const NORMAL_GAME_DETECTOR_POLL_MS: u64 = 1_000;       // -> 5_000ms (<20%)
+pub const NORMAL_SCHEDULE_WATCHER_POLL_MS: u64 = 15_000;   // -> 60_000ms (<20%)
+pub const NORMAL_FOREGROUND_TICK_MS: u64 = 1_000;          // -> 5_000ms (<20%)
+
+#[repr(u8)]
+pub enum EnginePowerState { Normal = 0, BatterySaver = 1 }
+
+pub fn evaluate_battery_saver_state(
+    battery_percent: u8,
+    is_charging: bool,
+    config: &BatterySaverConfig,
+) -> BatterySaverOutcome {
+    // battery_percent < 20 && !is_charging -> EnginePowerState::BatterySaver
+    // Reduces background polling frequency by 80% (20% cadence scale)
+}
 """.trimIndent()
 }

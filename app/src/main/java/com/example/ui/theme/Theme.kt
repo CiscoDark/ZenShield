@@ -2,8 +2,12 @@ package com.example.ui.theme
 
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -20,6 +24,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.core.FocusProfile
+import java.util.Locale
 
 data class FocusThemePreferences(
     val followSystemWallpaper: Boolean = true,
@@ -39,26 +44,484 @@ val ExpressiveShapes = Shapes(
     extraLarge = RoundedCornerShape(38.dp)
 )
 
+enum class AnimationScalePreset(
+    val scaleFactor: Float,
+    val label: String,
+    val badge: String
+) {
+    OFF(0.0f, "0x Off", "INSTANT"),
+    FAST_0_5X(0.5f, "0.5x Fast", "SNAPPY"),
+    NORMAL_1X(1.0f, "1.0x Normal", "M3 DEFAULT"),
+    SLOW_2X(2.0f, "2.0x Slow", "DEBUG 2X"),
+    ULTRA_SLOW_5X(5.0f, "5.0x Inspect", "FRAME INSPECT");
+
+    companion object {
+        fun fromScaleFactor(scale: Float): AnimationScalePreset? {
+            return entries.firstOrNull { kotlin.math.abs(it.scaleFactor - scale) < 0.06f }
+        }
+    }
+}
+
 /**
- * Material 3 Expressive Motion Tokens:
- * Physics-based bouncy springs for spatial morphing (corner radius, scale, pill expansion)
- * and smooth critically-damped springs for color/tonal transitions.
+ * Official Material Design 3 / Material You Cubic-Bezier Easing Presets:
+ * Defines control points P1(x1, y1) and P2(x2, y2) and recommended base durations (ms).
+ */
+enum class MaterialYouCubicBezierPreset(
+    val label: String,
+    val x1: Float,
+    val y1: Float,
+    val x2: Float,
+    val y2: Float,
+    val defaultDurationMs: Int,
+    val description: String
+) {
+    EMPHASIZED(
+        label = "M3 Emphasized",
+        x1 = 0.20f,
+        y1 = 0.00f,
+        x2 = 0.00f,
+        y2 = 1.00f,
+        defaultDurationMs = 500,
+        description = "Material You hero & full-surface transitions"
+    ),
+    EMPHASIZED_DECELERATE(
+        label = "Emphasized Decelerate",
+        x1 = 0.05f,
+        y1 = 0.70f,
+        x2 = 0.10f,
+        y2 = 1.00f,
+        defaultDurationMs = 400,
+        description = "Entering screens, expanding cards & bottom sheets"
+    ),
+    EMPHASIZED_ACCELERATE(
+        label = "Emphasized Accelerate",
+        x1 = 0.30f,
+        y1 = 0.00f,
+        x2 = 0.80f,
+        y2 = 0.15f,
+        defaultDurationMs = 200,
+        description = "Exiting elements & collapsing containers"
+    ),
+    STANDARD(
+        label = "M3 Standard",
+        x1 = 0.20f,
+        y1 = 0.00f,
+        x2 = 0.00f,
+        y2 = 1.00f,
+        defaultDurationMs = 300,
+        description = "Balanced spatial & dynamic color transitions"
+    ),
+    STANDARD_DECELERATE(
+        label = "Standard Decelerate",
+        x1 = 0.00f,
+        y1 = 0.00f,
+        x2 = 0.00f,
+        y2 = 1.00f,
+        defaultDurationMs = 250,
+        description = "Smooth fade-in & micro-interaction arrivals"
+    ),
+    STANDARD_ACCELERATE(
+        label = "Standard Accelerate",
+        x1 = 0.30f,
+        y1 = 0.00f,
+        x2 = 1.00f,
+        y2 = 1.00f,
+        defaultDurationMs = 200,
+        description = "Crisp fade-out & dismissal transitions"
+    ),
+    EXPRESSIVE_OVERSHOOT(
+        label = "Expressive Overshoot",
+        x1 = 0.34f,
+        y1 = 1.45f,
+        x2 = 0.64f,
+        y2 = 1.00f,
+        defaultDurationMs = 420,
+        description = "Material 3 Expressive bezier with elastic crest"
+    ),
+    CUSTOM(
+        label = "Custom Bezier",
+        x1 = 0.20f,
+        y1 = 0.00f,
+        x2 = 0.00f,
+        y2 = 1.00f,
+        defaultDurationMs = 350,
+        description = "User-defined P1(x1, y1) and P2(x2, y2) control points"
+    );
+
+    val shortBadge: String
+        get() = when (this) {
+            EMPHASIZED -> "M3 EMPHASIZED"
+            EMPHASIZED_DECELERATE -> "M3 DECEL"
+            EMPHASIZED_ACCELERATE -> "M3 ACCEL"
+            STANDARD -> "M3 STANDARD"
+            STANDARD_DECELERATE -> "STD DECEL"
+            STANDARD_ACCELERATE -> "STD ACCEL"
+            EXPRESSIVE_OVERSHOOT -> "OVERSHOOT"
+            CUSTOM -> "CUSTOM BEZIER"
+        }
+
+    fun toCubicBezierEasing(): CubicBezierEasing = CubicBezierEasing(x1, y1, x2, y2)
+
+    fun formatCssSignature(): String =
+        String.format(Locale.US, "cubic-bezier(%.2f, %.2f, %.2f, %.2f)", x1, y1, x2, y2)
+
+    companion object {
+        fun fromName(name: String?): MaterialYouCubicBezierPreset = fromNameOrDefault(name)
+
+        fun fromNameOrDefault(name: String?): MaterialYouCubicBezierPreset {
+            if (name.isNullOrBlank()) return EMPHASIZED_DECELERATE
+            return entries.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }
+                ?: EMPHASIZED_DECELERATE
+        }
+    }
+}
+
+data class AnimationDebugConfig(
+    val animationScaleFactor: Float = 1.0f,
+    val followSystemAnimatorScale: Boolean = false,
+    val customDampingRatio: Float = 0.62f,
+    val customBaseStiffness: Float = 380f,
+    val showFloatingDebugHud: Boolean = false,
+    val highlightSpringOvershoot: Boolean = true,
+    val useCubicBezierTransitions: Boolean = true,
+    val selectedBezierPreset: MaterialYouCubicBezierPreset = MaterialYouCubicBezierPreset.EMPHASIZED_DECELERATE,
+    val bezierX1: Float = MaterialYouCubicBezierPreset.EMPHASIZED_DECELERATE.x1,
+    val bezierY1: Float = MaterialYouCubicBezierPreset.EMPHASIZED_DECELERATE.y1,
+    val bezierX2: Float = MaterialYouCubicBezierPreset.EMPHASIZED_DECELERATE.x2,
+    val bezierY2: Float = MaterialYouCubicBezierPreset.EMPHASIZED_DECELERATE.y2
+) {
+    fun formatActiveBezierSignature(): String =
+        String.format(Locale.US, "cubic-bezier(%.2f, %.2f, %.2f, %.2f)", bezierX1, bezierY1, bezierX2, bezierY2)
+}
+
+data class AnimationTelemetryEvent(
+    val id: Long,
+    val timestampMillis: Long,
+    val label: String,
+    val scaleFactor: Float,
+    val dampingRatio: Float,
+    val effectiveStiffness: Float,
+    val estimatedSettlingMs: Int
+)
+
+/**
+ * Material 3 Expressive Motion Tokens, Material You Cubic-Bezier Easing Controller,
+ * and Live Animation Scaling / Debugging Engine:
+ * Combines Material You standard/emphasized cubic-bezier curves with physics-based
+ * springs, dynamically scaled by [AnimationDebugConfig] for real-time motion debugging.
  */
 object ExpressiveMotion {
-    fun <T> bouncySpatialSpring() = spring<T>(
-        dampingRatio = 0.62f,
-        stiffness = 380f
+    private val _configFlow = kotlinx.coroutines.flow.MutableStateFlow(AnimationDebugConfig())
+    val configFlow: kotlinx.coroutines.flow.StateFlow<AnimationDebugConfig> = _configFlow
+
+    private val _telemetryFlow = kotlinx.coroutines.flow.MutableStateFlow<List<AnimationTelemetryEvent>>(emptyList())
+    val telemetryFlow: kotlinx.coroutines.flow.StateFlow<List<AnimationTelemetryEvent>> = _telemetryFlow
+
+    @Volatile
+    private var nextEventId: Long = 1L
+
+    @Volatile
+    var systemAnimatorDurationScale: Float = 1.0f
+
+    // Official Material Design 3 / Material You Cubic-Bezier Easing Instances
+    val EmphasizedEasing: CubicBezierEasing =
+        MaterialYouCubicBezierPreset.EMPHASIZED.toCubicBezierEasing()
+    val EmphasizedDecelerateEasing: CubicBezierEasing =
+        MaterialYouCubicBezierPreset.EMPHASIZED_DECELERATE.toCubicBezierEasing()
+    val EmphasizedAccelerateEasing: CubicBezierEasing =
+        MaterialYouCubicBezierPreset.EMPHASIZED_ACCELERATE.toCubicBezierEasing()
+    val StandardEasing: CubicBezierEasing =
+        MaterialYouCubicBezierPreset.STANDARD.toCubicBezierEasing()
+    val StandardDecelerateEasing: CubicBezierEasing =
+        MaterialYouCubicBezierPreset.STANDARD_DECELERATE.toCubicBezierEasing()
+    val StandardAccelerateEasing: CubicBezierEasing =
+        MaterialYouCubicBezierPreset.STANDARD_ACCELERATE.toCubicBezierEasing()
+    val ExpressiveOvershootEasing: CubicBezierEasing =
+        MaterialYouCubicBezierPreset.EXPRESSIVE_OVERSHOOT.toCubicBezierEasing()
+
+    val currentConfig: AnimationDebugConfig
+        get() = _configFlow.value
+
+    fun updateConfig(config: AnimationDebugConfig) {
+        _configFlow.value = config
+    }
+
+    fun effectiveScaleFactor(
+        config: AnimationDebugConfig = _configFlow.value,
+        systemScale: Float = systemAnimatorDurationScale
+    ): Float {
+        val raw = if (config.followSystemAnimatorScale) systemScale else config.animationScaleFactor
+        return raw.coerceIn(0f, 5f)
+    }
+
+    /**
+     * Returns the user's currently configured custom [CubicBezierEasing] from [AnimationDebugConfig].
+     */
+    fun activeCubicBezierEasing(config: AnimationDebugConfig = _configFlow.value): CubicBezierEasing {
+        return CubicBezierEasing(
+            a = config.bezierX1.coerceIn(0f, 1f),
+            b = config.bezierY1.coerceIn(-0.5f, 2.0f),
+            c = config.bezierX2.coerceIn(0f, 1f),
+            d = config.bezierY2.coerceIn(-0.5f, 2.0f)
+        )
+    }
+
+    /**
+     * Evaluates a cubic-bezier easing curve $y(x)$ for normalized input progress $x \in [0, 1]$
+     * given control points $P_1(x_1, y_1)$ and $P_2(x_2, y_2)$ with endpoints $P_0(0,0)$ and $P_3(1,1)$.
+     * Solves $X(u) = x$ for parameter $u \in [0, 1]$ via binary subdivision and evaluates $Y(u)$.
+     */
+    fun evaluateCubicBezier(
+        fraction: Float,
+        x1: Float = _configFlow.value.bezierX1,
+        y1: Float = _configFlow.value.bezierY1,
+        x2: Float = _configFlow.value.bezierX2,
+        y2: Float = _configFlow.value.bezierY2
+    ): Float {
+        val x = fraction.coerceIn(0f, 1f)
+        if (x <= 0f) return 0f
+        if (x >= 1f) return 1f
+        val cx1 = x1.coerceIn(0f, 1f)
+        val cx2 = x2.coerceIn(0f, 1f)
+
+        fun sampleCurve(a1: Float, a2: Float, u: Float): Float {
+            val inv = 1f - u
+            return 3f * inv * inv * u * a1 + 3f * inv * u * u * a2 + u * u * u
+        }
+
+        var low = 0f
+        var high = 1f
+        var u = x
+        for (i in 0 until 18) {
+            u = 0.5f * (low + high)
+            val xEst = sampleCurve(cx1, cx2, u)
+            if (kotlin.math.abs(xEst - x) < 1e-5f) break
+            if (xEst < x) {
+                low = u
+            } else {
+                high = u
+            }
+        }
+        return sampleCurve(y1, y2, u)
+    }
+
+    /**
+     * Scales spring stiffness $k$ inversely with the square of the time scale factor ($k_{eff} = k / S^2$)
+     * so that the natural period $T = 2\pi\sqrt{m / k_{eff}}$ scales linearly with $S$.
+     * When $S \approx 0$, stiffness is boosted to near-instant snap.
+     */
+    fun computeScaledStiffness(
+        baseStiffness: Float,
+        scaleFactor: Float = effectiveScaleFactor()
+    ): Float {
+        val clampedBase = baseStiffness.coerceIn(50f, 5_000f)
+        if (scaleFactor <= 0.01f) {
+            return 100_000f
+        }
+        val scaled = clampedBase / (scaleFactor * scaleFactor)
+        return scaled.coerceIn(8f, 100_000f)
+    }
+
+    /**
+     * Scales a base duration in milliseconds by the active animation scale factor.
+     */
+    fun computeScaledDurationMillis(
+        baseDurationMillis: Int,
+        scaleFactor: Float = effectiveScaleFactor()
+    ): Int {
+        if (scaleFactor <= 0.01f) return 0
+        return (baseDurationMillis * scaleFactor.coerceIn(0f, 10f) + 0.5f).toInt()
+    }
+
+    /**
+     * Estimates the 2% settling time (in milliseconds) for a 2nd-order spring with unit mass:
+     * $t_s \approx \frac{4}{\zeta \omega_n} \times 1000\text{ ms}$, where $\omega_n = \sqrt{k_{eff}}$.
+     */
+    fun estimateSettlingTimeMillis(
+        dampingRatio: Float = _configFlow.value.customDampingRatio,
+        effectiveStiffness: Float = computeScaledStiffness(_configFlow.value.customBaseStiffness)
+    ): Int {
+        if (effectiveStiffness >= 50_000f) return 0
+        val zeta = dampingRatio.coerceIn(0.15f, 2.0f)
+        val omegaN = kotlin.math.sqrt(effectiveStiffness.coerceAtLeast(1f))
+        val seconds = 4.0f / (zeta * omegaN)
+        return (seconds * 1000f).toInt().coerceIn(1, 15_000)
+    }
+
+    /**
+     * Computes peak percentage overshoot for an under-damped 2nd-order spring:
+     * $M_p = \exp\left(-\frac{\pi \zeta}{\sqrt{1 - \zeta^2}}\right) \times 100\%$.
+     */
+    fun computePeakOvershootPercent(dampingRatio: Float = _configFlow.value.customDampingRatio): Float {
+        val zeta = dampingRatio.coerceIn(0.1f, 2.0f)
+        if (zeta >= 1.0f) return 0f
+        val exponent = (-Math.PI * zeta / kotlin.math.sqrt((1f - zeta * zeta).toDouble())).toFloat()
+        return (kotlin.math.exp(exponent) * 100f).coerceIn(0f, 100f)
+    }
+
+    /**
+     * Evaluates the normalized step response $x(t) \in [0, 1 + \text{overshoot}]$ at [timeSeconds]
+     * for plotting the live spring oscilloscope curve and unit verification.
+     */
+    fun evaluateSpringDisplacement(
+        timeSeconds: Float,
+        dampingRatio: Float = _configFlow.value.customDampingRatio,
+        effectiveStiffness: Float = computeScaledStiffness(_configFlow.value.customBaseStiffness)
+    ): Float {
+        if (timeSeconds <= 0f) return 0f
+        if (effectiveStiffness >= 50_000f) return 1f
+        val zeta = dampingRatio.coerceIn(0.15f, 2.0f)
+        val omegaN = kotlin.math.sqrt(effectiveStiffness.coerceAtLeast(1f))
+        return if (zeta < 0.999f) {
+            val sqrtTerm = kotlin.math.sqrt(1f - zeta * zeta)
+            val omegaD = omegaN * sqrtTerm
+            val envelope = kotlin.math.exp(-zeta * omegaN * timeSeconds)
+            val cosPart = kotlin.math.cos(omegaD * timeSeconds)
+            val sinPart = (zeta / sqrtTerm) * kotlin.math.sin(omegaD * timeSeconds)
+            1f - envelope * (cosPart + sinPart)
+        } else {
+            // Critically damped / overdamped approximation
+            val envelope = kotlin.math.exp(-omegaN * timeSeconds)
+            1f - envelope * (1f + omegaN * timeSeconds)
+        }
+    }
+
+    fun recordAnimationTrigger(label: String) {
+        val cfg = _configFlow.value
+        val scale = effectiveScaleFactor(cfg)
+        val effStiffness = computeScaledStiffness(cfg.customBaseStiffness, scale)
+        val settlingMs = estimateSettlingTimeMillis(cfg.customDampingRatio, effStiffness)
+        val event = AnimationTelemetryEvent(
+            id = nextEventId++,
+            timestampMillis = System.currentTimeMillis(),
+            label = label,
+            scaleFactor = scale,
+            dampingRatio = cfg.customDampingRatio,
+            effectiveStiffness = effStiffness,
+            estimatedSettlingMs = settlingMs
+        )
+        _telemetryFlow.value = (listOf(event) + _telemetryFlow.value).take(20)
+    }
+
+    fun clearTelemetry() {
+        _telemetryFlow.value = emptyList()
+    }
+
+    // =========================================================================
+    // MATERIAL YOU CUBIC-BEZIER TWEEN SPEC BUILDERS (SCALED BY ANIMATION SCALE)
+    // =========================================================================
+
+    fun <T> cubicBezierTween(
+        baseDurationMillis: Int = 350,
+        delayMillis: Int = 0,
+        easing: Easing = activeCubicBezierEasing()
+    ): TweenSpec<T> {
+        val scaledDuration = computeScaledDurationMillis(baseDurationMillis)
+        val scaledDelay = computeScaledDurationMillis(delayMillis)
+        return tween(
+            durationMillis = scaledDuration,
+            delayMillis = scaledDelay,
+            easing = easing
+        )
+    }
+
+    fun <T> emphasizedBezierTween(
+        baseDurationMillis: Int = MaterialYouCubicBezierPreset.EMPHASIZED.defaultDurationMs,
+        delayMillis: Int = 0
+    ): TweenSpec<T> = cubicBezierTween(
+        baseDurationMillis = baseDurationMillis,
+        delayMillis = delayMillis,
+        easing = EmphasizedEasing
     )
 
-    fun <T> snappySpatialSpring() = spring<T>(
-        dampingRatio = 0.76f,
-        stiffness = 560f
+    fun <T> emphasizedDecelerateTween(
+        baseDurationMillis: Int = MaterialYouCubicBezierPreset.EMPHASIZED_DECELERATE.defaultDurationMs,
+        delayMillis: Int = 0
+    ): TweenSpec<T> {
+        val cfg = _configFlow.value
+        val easing = if (cfg.useCubicBezierTransitions) {
+            activeCubicBezierEasing(cfg)
+        } else {
+            EmphasizedDecelerateEasing
+        }
+        return cubicBezierTween(
+            baseDurationMillis = baseDurationMillis,
+            delayMillis = delayMillis,
+            easing = easing
+        )
+    }
+
+    fun <T> emphasizedAccelerateTween(
+        baseDurationMillis: Int = MaterialYouCubicBezierPreset.EMPHASIZED_ACCELERATE.defaultDurationMs,
+        delayMillis: Int = 0
+    ): TweenSpec<T> = cubicBezierTween(
+        baseDurationMillis = baseDurationMillis,
+        delayMillis = delayMillis,
+        easing = EmphasizedAccelerateEasing
     )
 
-    fun <T> smoothColorSpring() = spring<T>(
-        dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = Spring.StiffnessMediumLow
+    fun <T> standardBezierTween(
+        baseDurationMillis: Int = MaterialYouCubicBezierPreset.STANDARD.defaultDurationMs,
+        delayMillis: Int = 0
+    ): TweenSpec<T> = cubicBezierTween(
+        baseDurationMillis = baseDurationMillis,
+        delayMillis = delayMillis,
+        easing = StandardEasing
     )
+
+    fun <T> standardDecelerateTween(
+        baseDurationMillis: Int = MaterialYouCubicBezierPreset.STANDARD_DECELERATE.defaultDurationMs,
+        delayMillis: Int = 0
+    ): TweenSpec<T> = cubicBezierTween(
+        baseDurationMillis = baseDurationMillis,
+        delayMillis = delayMillis,
+        easing = StandardDecelerateEasing
+    )
+
+    fun <T> standardAccelerateTween(
+        baseDurationMillis: Int = MaterialYouCubicBezierPreset.STANDARD_ACCELERATE.defaultDurationMs,
+        delayMillis: Int = 0
+    ): TweenSpec<T> = cubicBezierTween(
+        baseDurationMillis = baseDurationMillis,
+        delayMillis = delayMillis,
+        easing = StandardAccelerateEasing
+    )
+
+    fun <T> bouncySpatialSpring() = run {
+        val cfg = _configFlow.value
+        val scale = effectiveScaleFactor(cfg)
+        val damping = if (scale <= 0.01f) Spring.DampingRatioNoBouncy else cfg.customDampingRatio.coerceIn(0.30f, 1.0f)
+        val stiffness = computeScaledStiffness(cfg.customBaseStiffness, scale)
+        spring<T>(
+            dampingRatio = damping,
+            stiffness = stiffness
+        )
+    }
+
+    fun <T> snappySpatialSpring() = run {
+        val cfg = _configFlow.value
+        val scale = effectiveScaleFactor(cfg)
+        val damping = if (scale <= 0.01f) {
+            Spring.DampingRatioNoBouncy
+        } else {
+            (cfg.customDampingRatio + 0.14f).coerceIn(0.40f, 1.0f)
+        }
+        val stiffness = computeScaledStiffness(cfg.customBaseStiffness * 1.47f, scale)
+        spring<T>(
+            dampingRatio = damping,
+            stiffness = stiffness
+        )
+    }
+
+    fun <T> smoothColorSpring() = run {
+        val cfg = _configFlow.value
+        val scale = effectiveScaleFactor(cfg)
+        val stiffness = computeScaledStiffness(Spring.StiffnessMediumLow, scale)
+        spring<T>(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = stiffness
+        )
+    }
 }
 
 private val DefaultZenDarkColorScheme = darkColorScheme(
@@ -247,7 +710,12 @@ fun harmonizeDynamicWithProfile(
 
 @Composable
 fun animateHarmonizedColorScheme(target: ColorScheme): ColorScheme {
-    val spec = ExpressiveMotion.smoothColorSpring<Color>()
+    val cfg = ExpressiveMotion.currentConfig
+    val spec: androidx.compose.animation.core.AnimationSpec<Color> = if (cfg.useCubicBezierTransitions) {
+        ExpressiveMotion.standardBezierTween(baseDurationMillis = 320)
+    } else {
+        ExpressiveMotion.smoothColorSpring()
+    }
     val primary by animateColorAsState(target.primary, spec, label = "cs_primary")
     val onPrimary by animateColorAsState(target.onPrimary, spec, label = "cs_onPrimary")
     val primaryContainer by animateColorAsState(target.primaryContainer, spec, label = "cs_primaryContainer")

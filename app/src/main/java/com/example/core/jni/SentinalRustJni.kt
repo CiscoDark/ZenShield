@@ -103,6 +103,15 @@ object SentinalRustJniNative {
         allowRepeatCallersWithin3m: Boolean,
         autoReplyEnabled: Boolean
     ): String
+
+    @JvmStatic
+    external fun nativeEvaluateBatterySaver(
+        batteryPercent: Int,
+        isCharging: Boolean,
+        autoBatterySaverEnabled: Boolean,
+        thresholdPercent: Int,
+        forceBatterySaver: Boolean
+    ): String
 }
 
 /**
@@ -166,6 +175,18 @@ interface RustCallBouncerInterface {
         nowMs: Long = System.currentTimeMillis(),
         policy: SentinalRustCoreBridge.RustCallPolicyConfig = SentinalRustCoreBridge.RustCallPolicyConfig()
     ): SentinalRustCoreBridge.RustCallBounceDecision
+}
+
+/**
+ * Kotlin interface exposing the Rust-based Low-Battery (<20%) Battery Saver &
+ * Background Cadence Governor (`battery_saver.rs`) to the Android application layer.
+ */
+interface RustBatterySaverInterface {
+    fun evaluateBatterySaver(
+        batteryPercent: Int,
+        isCharging: Boolean,
+        config: SentinalRustCoreBridge.RustBatterySaverConfig = SentinalRustCoreBridge.RustBatterySaverConfig()
+    ): SentinalRustCoreBridge.RustBatterySaverOutcome
 }
 
 /**
@@ -272,6 +293,8 @@ object SentinalRustJniWireCodec {
                     "SyncQuickSettingsTiles"
                 is SentinalRustCoreBridge.RustEngineCommand.LogCompletedSessionToRoom ->
                     "LogCompletedSessionToRoom:${focusProfileToOrdinal(cmd.mode)}:${cmd.durationMinutes}:${cmd.triggerSource}"
+                is SentinalRustCoreBridge.RustEngineCommand.SetBackgroundProcessingCadence ->
+                    "SetBackgroundProcessingCadence:${cmd.powerState.ordinalValue}:${cmd.gameDetectorPollMs}:${cmd.scheduleWatcherPollMs}:${cmd.foregroundTickerMs}"
             }
         }
 
@@ -342,6 +365,18 @@ object SentinalRustJniWireCodec {
                             mode = focusProfileFromOrdinal(ord),
                             durationMinutes = mins,
                             triggerSource = source
+                        )
+                    }
+                    "SetBackgroundProcessingCadence" -> {
+                        val powerOrd = segs.getOrNull(1)?.toIntOrNull() ?: 0
+                        val gameMs = segs.getOrNull(2)?.toLongOrNull() ?: SentinalRustCoreBridge.NORMAL_GAME_DETECTOR_POLL_MS
+                        val schedMs = segs.getOrNull(3)?.toLongOrNull() ?: SentinalRustCoreBridge.NORMAL_SCHEDULE_WATCHER_POLL_MS
+                        val tickMs = segs.getOrNull(4)?.toLongOrNull() ?: SentinalRustCoreBridge.NORMAL_FOREGROUND_TICK_MS
+                        SentinalRustCoreBridge.RustEngineCommand.SetBackgroundProcessingCadence(
+                            powerState = SentinalRustCoreBridge.RustEnginePowerState.fromOrdinal(powerOrd),
+                            gameDetectorPollMs = gameMs,
+                            scheduleWatcherPollMs = schedMs,
+                            foregroundTickerMs = tickMs
                         )
                     }
                     else -> null
@@ -462,11 +497,67 @@ object SentinalRustJniWireCodec {
             executionMicros = executionMicros
         )
     }
+
+    /**
+     * Encodes a [SentinalRustCoreBridge.RustBatterySaverOutcome] into the pipe-delimited JNI
+     * wire format emitted by `nativeEvaluateBatterySaver`:
+     * `"powerStateOrd|batteryPercent|isCharging|thresholdPercent|gamePollMs|schedulePollMs|tickerMs|freqScalePct|reason"`
+     */
+    fun encodeBatterySaverOutcomeToWire(
+        outcome: SentinalRustCoreBridge.RustBatterySaverOutcome
+    ): String {
+        return listOf(
+            outcome.powerState.ordinalValue.toString(),
+            outcome.batteryPercent.toString(),
+            if (outcome.isCharging) "1" else "0",
+            outcome.thresholdPercent.toString(),
+            outcome.cadence.gameDetectorPollMs.toString(),
+            outcome.cadence.scheduleWatcherPollMs.toString(),
+            outcome.cadence.foregroundTickerMs.toString(),
+            outcome.cadence.frequencyScalePercent.toString(),
+            outcome.reason.replace('|', '/')
+        ).joinToString("|")
+    }
+
+    /**
+     * Decodes the pipe-delimited JNI wire string from `nativeEvaluateBatterySaver` back into
+     * a typed [SentinalRustCoreBridge.RustBatterySaverOutcome].
+     */
+    fun decodeBatterySaverOutcomeFromWire(
+        wirePayload: String,
+        executionMicros: Long = 1L
+    ): SentinalRustCoreBridge.RustBatterySaverOutcome {
+        val parts = wirePayload.split("|", limit = 9)
+        val powerOrd = parts.getOrNull(0)?.toIntOrNull() ?: 0
+        val batteryPercent = (parts.getOrNull(1)?.toIntOrNull() ?: 100).coerceIn(0, 100)
+        val isCharging = (parts.getOrNull(2)?.toIntOrNull() ?: 0) != 0
+        val thresholdPercent = (parts.getOrNull(3)?.toIntOrNull() ?: SentinalRustCoreBridge.BATTERY_SAVER_THRESHOLD_PERCENT).coerceIn(1, 100)
+        val gamePollMs = parts.getOrNull(4)?.toLongOrNull() ?: SentinalRustCoreBridge.NORMAL_GAME_DETECTOR_POLL_MS
+        val schedulePollMs = parts.getOrNull(5)?.toLongOrNull() ?: SentinalRustCoreBridge.NORMAL_SCHEDULE_WATCHER_POLL_MS
+        val tickerMs = parts.getOrNull(6)?.toLongOrNull() ?: SentinalRustCoreBridge.NORMAL_FOREGROUND_TICK_MS
+        val freqScalePct = parts.getOrNull(7)?.toIntOrNull() ?: SentinalRustCoreBridge.NORMAL_FREQUENCY_SCALE_PERCENT
+        val reason = parts.getOrNull(8).orEmpty()
+
+        return SentinalRustCoreBridge.RustBatterySaverOutcome(
+            powerState = SentinalRustCoreBridge.RustEnginePowerState.fromOrdinal(powerOrd),
+            batteryPercent = batteryPercent,
+            isCharging = isCharging,
+            thresholdPercent = thresholdPercent,
+            cadence = SentinalRustCoreBridge.RustBackgroundProcessingCadence(
+                gameDetectorPollMs = gamePollMs,
+                scheduleWatcherPollMs = schedulePollMs,
+                foregroundTickerMs = tickerMs,
+                frequencyScalePercent = freqScalePct
+            ),
+            reason = reason,
+            executionMicros = executionMicros
+        )
+    }
 }
 
 /**
  * Production Android client implementing [RustFocusStateMachineInterface],
- * [RustNotificationClassifierInterface], and [RustCallBouncerInterface].
+ * [RustNotificationClassifierInterface], [RustCallBouncerInterface], and [RustBatterySaverInterface].
  *
  * Automatically invokes the native C-ABI functions in [SentinalRustJniNative] when
  * `libsentinal_rust_core.so` is loaded, and seamlessly falls back to the 1:1 algebraic
@@ -475,7 +566,8 @@ object SentinalRustJniWireCodec {
 class SentinalRustEngineClient :
     RustFocusStateMachineInterface,
     RustNotificationClassifierInterface,
-    RustCallBouncerInterface {
+    RustCallBouncerInterface,
+    RustBatterySaverInterface {
 
     val isRunningNativeJni: Boolean
         get() = SentinalRustJniNative.isNativeLibraryLoaded
@@ -492,7 +584,10 @@ class SentinalRustEngineClient :
         current: SentinalRustCoreBridge.RustFocusEngineState,
         event: SentinalRustCoreBridge.RustFocusEvent
     ): SentinalRustCoreBridge.RustTransitionOutcome {
-        if (SentinalRustJniNative.isNativeLibraryLoaded && event !is SentinalRustCoreBridge.RustFocusEvent.EvaluateScheduleBoundary) {
+        if (SentinalRustJniNative.isNativeLibraryLoaded &&
+            event !is SentinalRustCoreBridge.RustFocusEvent.EvaluateScheduleBoundary &&
+            event !is SentinalRustCoreBridge.RustFocusEvent.BatteryLevelObserved
+        ) {
             val startNs = System.nanoTime()
             val (eventTypeOrd, targetModeOrd, pkgName, isGame, durationMins, nowMs) = when (event) {
                 is SentinalRustCoreBridge.RustFocusEvent.ManualSetMode -> EventWireParams(
@@ -542,6 +637,14 @@ class SentinalRustEngineClient :
                     isGame = false,
                     durationMins = 0,
                     nowMs = event.nowMs
+                )
+                is SentinalRustCoreBridge.RustFocusEvent.BatteryLevelObserved -> EventWireParams(
+                    eventTypeOrd = 5,
+                    targetModeOrd = 0,
+                    pkgName = "",
+                    isGame = false,
+                    durationMins = 0,
+                    nowMs = System.currentTimeMillis()
                 )
             }
 
@@ -767,6 +870,37 @@ class SentinalRustEngineClient :
         )
     }
 
+    override fun evaluateBatterySaver(
+        batteryPercent: Int,
+        isCharging: Boolean,
+        config: SentinalRustCoreBridge.RustBatterySaverConfig
+    ): SentinalRustCoreBridge.RustBatterySaverOutcome {
+        if (SentinalRustJniNative.isNativeLibraryLoaded) {
+            val startNs = System.nanoTime()
+            val nativeOutcome = runCatching {
+                val wire = SentinalRustJniNative.nativeEvaluateBatterySaver(
+                    batteryPercent = batteryPercent,
+                    isCharging = isCharging,
+                    autoBatterySaverEnabled = config.autoBatterySaverEnabled,
+                    thresholdPercent = config.thresholdPercent,
+                    forceBatterySaver = config.forceBatterySaver
+                )
+                val elapsedMicros = ((System.nanoTime() - startNs) / 1_000L).coerceAtLeast(1L)
+                SentinalRustJniWireCodec.decodeBatterySaverOutcomeFromWire(wire, elapsedMicros)
+            }.getOrNull()
+
+            if (nativeOutcome != null) {
+                return nativeOutcome
+            }
+        }
+
+        return SentinalRustCoreBridge.evaluateBatterySaverState(
+            batteryPercent = batteryPercent,
+            isCharging = isCharging,
+            config = config
+        )
+    }
+
     private data class EventWireParams(
         val eventTypeOrd: Int,
         val targetModeOrd: Int,
@@ -796,9 +930,10 @@ Java_com_example_core_jni_SentinalRustJniNative_nativeStepFocusStateMachine(
 
 #[no_mangle]
 pub unsafe extern "system" fn
-Java_com_example_core_jni_SentinalRustJniNative_nativeClassifyNotification(
-    env: *mut JNIEnv, _class: jclass, package_name: jstring, title: jstring, ...
-) -> jstring { /* Returns "categoryOrd|priorityRank|actionOrd|urgent|reason" */ }
+Java_com_example_core_jni_SentinalRustJniNative_nativeEvaluateBatterySaver(
+    env: *mut JNIEnv, _class: jclass, battery_percent: jint,
+    is_charging: jboolean, auto_battery_saver_enabled: jboolean, ...
+) -> jstring { /* Returns "powerOrd|pct|chg|thresh|gameMs|schedMs|tickMs|freq|reason" */ }
 """.trimIndent()
     }
 }

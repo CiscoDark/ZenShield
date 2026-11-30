@@ -1,8 +1,13 @@
 //! Engine 1: Deterministic Focus State Machine & Schedule Evaluation Engine
 //!
 //! Models Sentinal's Focus Profile transitions, 5-second game launch confirmation prompt,
-//! per-session manual turn-off suppression, and same-day/overnight schedule windows
-//! as a pure algebraic state machine (`State + Event -> TransitionOutcome`).
+//! per-session manual turn-off suppression, same-day/overnight schedule windows, and
+//! low-battery (<20%) Battery Saver cadence throttling as a pure algebraic state machine
+//! (`State + Event -> TransitionOutcome`).
+
+use crate::battery_saver::{
+    evaluate_battery_saver_state, BatterySaverConfig, EnginePowerState,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -67,6 +72,8 @@ pub struct FocusEngineState {
     pub pending_game_countdown_sec: Option<u8>,
     pub declined_game_package_for_session: Option<String>,
     pub manually_dismissed_gaming_whilst_in_game: bool,
+    pub power_state: EnginePowerState,
+    pub battery_percent: u8,
 }
 
 impl Default for FocusEngineState {
@@ -86,6 +93,8 @@ impl Default for FocusEngineState {
             pending_game_countdown_sec: None,
             declined_game_package_for_session: None,
             manually_dismissed_gaming_whilst_in_game: false,
+            power_state: EnginePowerState::Normal,
+            battery_percent: 100,
         }
     }
 }
@@ -118,6 +127,11 @@ pub enum FocusEvent {
         dismissed_window_start_ms: Option<i64>,
         now_ms: i64,
     },
+    BatteryLevelObserved {
+        battery_percent: u8,
+        is_charging: bool,
+        auto_battery_saver_enabled: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,6 +152,12 @@ pub enum EngineCommand {
         mode: FocusMode,
         duration_minutes: u32,
         trigger_source: &'static str,
+    },
+    SetBackgroundProcessingCadence {
+        power_state: EnginePowerState,
+        game_detector_poll_ms: u64,
+        schedule_watcher_poll_ms: u64,
+        foreground_ticker_ms: u64,
     },
 }
 
@@ -468,6 +488,41 @@ pub fn step_focus_state_machine(
                 state: next,
                 commands,
                 summary: "Schedule evaluated -> No transition required".to_string(),
+            }
+        }
+
+        FocusEvent::BatteryLevelObserved {
+            battery_percent,
+            is_charging,
+            auto_battery_saver_enabled,
+        } => {
+            let config = BatterySaverConfig {
+                auto_battery_saver_enabled,
+                ..Default::default()
+            };
+            let decision = evaluate_battery_saver_state(battery_percent, is_charging, &config);
+            next.battery_percent = decision.battery_percent;
+            next.power_state = decision.power_state;
+
+            commands.push(EngineCommand::SetBackgroundProcessingCadence {
+                power_state: decision.power_state,
+                game_detector_poll_ms: decision.cadence.game_detector_poll_ms,
+                schedule_watcher_poll_ms: decision.cadence.schedule_watcher_poll_ms,
+                foreground_ticker_ms: decision.cadence.foreground_ticker_ms,
+            });
+
+            let summary = format!(
+                "BatteryLevelObserved({}%, charging={}) -> {} (game_poll={}ms, sched_poll={}ms)",
+                decision.battery_percent,
+                decision.is_charging,
+                decision.power_state.display_name(),
+                decision.cadence.game_detector_poll_ms,
+                decision.cadence.schedule_watcher_poll_ms
+            );
+            TransitionOutcome {
+                state: next,
+                commands,
+                summary,
             }
         }
     }

@@ -71,16 +71,18 @@ class GameDetectorService : Service() {
                     hasEnteredGameDuringSession = false
                 }
 
+                val pollIntervalMs = stateManager.getEffectiveGameDetectorPollIntervalMs()
+
                 // Run detection when Auto-Game Detection is enabled OR while Gaming Mode is active (for 15s exit grace)
                 if (!stateManager.isAutoGameDetectionEnabled() && currentProfile != FocusProfile.GAMING) {
-                    Log.d(TAG, "Auto game detection disabled and Gaming profile inactive. Pausing loop.")
-                    delay(POLL_INTERVAL_MS * 2)
+                    Log.d(TAG, "Auto game detection disabled and Gaming profile inactive. Pausing loop (${pollIntervalMs * 2}ms).")
+                    delay(pollIntervalMs * 2)
                     continue
                 }
 
                 if (!hasUsageStatsPermission(applicationContext)) {
                     // Cannot poll without permission; sleep and wait for grant
-                    delay(POLL_INTERVAL_MS * 3)
+                    delay(pollIntervalMs * 3)
                     continue
                 }
 
@@ -158,7 +160,7 @@ class GameDetectorService : Service() {
                     Log.w(TAG, "Exception during game detection check: ${e.message}")
                 }
 
-                delay(POLL_INTERVAL_MS)
+                delay(stateManager.getEffectiveGameDetectorPollIntervalMs())
             }
         }
     }

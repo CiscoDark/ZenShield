@@ -4,8 +4,10 @@ import android.app.AlarmManager
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.WallpaperManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -14,6 +16,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.BatteryManager
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -232,7 +235,17 @@ data class FocusSessionState(
     val priorityLevelRules: Map<NotificationPriorityLevel, GlobalFocusRuleAction> = DEFAULT_PRIORITY_LEVEL_RULES,
     val categoryPriorityOverrides: Map<NotificationCategory, NotificationPriorityLevel> = DEFAULT_CATEGORY_PRIORITIES,
     val categorizedNotifications: List<CategorizedNotificationEvent> = emptyList(),
-    val categoryInterceptCounts: Map<NotificationCategory, Int> = DEFAULT_CATEGORY_COUNTS
+    val categoryInterceptCounts: Map<NotificationCategory, Int> = DEFAULT_CATEGORY_COUNTS,
+    val batteryLevelPercent: Int = 100,
+    val isDeviceCharging: Boolean = false,
+    val autoBatterySaverEnabled: Boolean = true,
+    val isRustBatterySaverActive: Boolean = false,
+    val gameDetectorPollIntervalMs: Long = SentinalRustCoreBridge.NORMAL_GAME_DETECTOR_POLL_MS,
+    val scheduleWatcherPollIntervalMs: Long = SentinalRustCoreBridge.NORMAL_SCHEDULE_WATCHER_POLL_MS,
+    val foregroundTickerIntervalMs: Long = SentinalRustCoreBridge.NORMAL_FOREGROUND_TICK_MS,
+    val backgroundFrequencyScalePercent: Int = SentinalRustCoreBridge.NORMAL_FREQUENCY_SCALE_PERCENT,
+    val batterySaverReason: String = "Battery at or above 20% — normal background processing cadence",
+    val isBatterySimulationOverride: Boolean = false
 ) {
     companion object {
         val DEFAULT_WORK_DAYS: Set<Int> = setOf(
@@ -355,6 +368,28 @@ class FocusStateManager private constructor(context: Context) {
     val rustCallBouncer: com.example.core.jni.RustCallBouncerInterface
         get() = rustEngineClient
 
+    val rustBatterySaver: com.example.core.jni.RustBatterySaverInterface
+        get() = rustEngineClient
+
+    private val batteryChangedReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent == null || _state.value.isBatterySimulationOverride) return
+            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+            if (level >= 0 && scale > 0) {
+                val pct = ((level * 100f) / scale.toFloat()).toInt().coerceIn(0, 100)
+                val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    status == BatteryManager.BATTERY_STATUS_FULL
+                updateBatteryTelemetry(
+                    batteryPercent = pct,
+                    isCharging = isCharging,
+                    isSimulated = false
+                )
+            }
+        }
+    }
+
     init {
         scope.launch {
             runCatching {
@@ -375,6 +410,9 @@ class FocusStateManager private constructor(context: Context) {
         }
         // Always reset test and breakthrough caches on startup so users never need to clear data
         resetSessionCaches()
+
+        // Register real Android battery monitor & sync initial battery level into the Rust engine
+        registerBatteryMonitor()
 
         // Resume timer if active profile has an expiration timestamp
         val current = _state.value
@@ -473,6 +511,7 @@ class FocusStateManager private constructor(context: Context) {
 
         val globalRulesEnabled = prefs.getBoolean(KEY_GLOBAL_FOCUS_RULES_ENABLED, true)
         val enforceGlobalStandby = prefs.getBoolean(KEY_ENFORCE_GLOBAL_RULES_STANDBY, false)
+        val autoBatterySaver = prefs.getBoolean(KEY_AUTO_BATTERY_SAVER_ENABLED, true)
         val priorityRules = mutableMapOf<NotificationPriorityLevel, GlobalFocusRuleAction>()
         for (level in NotificationPriorityLevel.values()) {
             val defaultAction = FocusSessionState.DEFAULT_PRIORITY_LEVEL_RULES[level] ?: GlobalFocusRuleAction.MUTE_SILENT
@@ -559,7 +598,8 @@ class FocusStateManager private constructor(context: Context) {
                 priorityLevelRules = priorityRules,
                 categoryPriorityOverrides = categoryPriorities,
                 categorizedNotifications = seedCategorized,
-                categoryInterceptCounts = categoryCounts
+                categoryInterceptCounts = categoryCounts,
+                autoBatterySaverEnabled = autoBatterySaver
             )
         }
 
@@ -619,7 +659,8 @@ class FocusStateManager private constructor(context: Context) {
             priorityLevelRules = priorityRules,
             categoryPriorityOverrides = categoryPriorities,
             categorizedNotifications = seedCategorized,
-            categoryInterceptCounts = categoryCounts
+            categoryInterceptCounts = categoryCounts,
+            autoBatterySaverEnabled = autoBatterySaver
         )
     }
 
@@ -1911,6 +1952,147 @@ class FocusStateManager private constructor(context: Context) {
         return false
     }
 
+    private fun registerBatteryMonitor() {
+        runCatching {
+            val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+            val stickyIntent = ContextCompat.registerReceiver(
+                appContext,
+                batteryChangedReceiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            if (stickyIntent != null) {
+                val level = stickyIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                val scale = stickyIntent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+                val status = stickyIntent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    status == BatteryManager.BATTERY_STATUS_FULL
+                if (level >= 0 && scale > 0) {
+                    val pct = ((level * 100f) / scale.toFloat()).toInt().coerceIn(0, 100)
+                    updateBatteryTelemetry(pct, isCharging, isSimulated = false)
+                    return
+                }
+            }
+            val bm = appContext.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+            val capacity = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+            if (capacity in 0..100) {
+                val isCharging = bm?.isCharging ?: false
+                updateBatteryTelemetry(capacity, isCharging, isSimulated = false)
+            }
+        }.onFailure { e ->
+            Log.w(TAG, "Unable to register battery telemetry receiver: ${e.message}")
+        }
+    }
+
+    fun refreshLiveDeviceBattery() {
+        _state.value = _state.value.copy(isBatterySimulationOverride = false)
+        runCatching {
+            val stickyIntent = appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            if (stickyIntent != null) {
+                val level = stickyIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                val scale = stickyIntent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+                val status = stickyIntent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    status == BatteryManager.BATTERY_STATUS_FULL
+                if (level >= 0 && scale > 0) {
+                    val pct = ((level * 100f) / scale.toFloat()).toInt().coerceIn(0, 100)
+                    updateBatteryTelemetry(pct, isCharging, isSimulated = false)
+                    return
+                }
+            }
+            val bm = appContext.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+            val capacity = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: 100
+            updateBatteryTelemetry(
+                batteryPercent = capacity.coerceIn(0, 100),
+                isCharging = bm?.isCharging ?: false,
+                isSimulated = false
+            )
+        }
+    }
+
+    fun setAutoBatterySaverEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_BATTERY_SAVER_ENABLED, enabled).apply()
+        val current = _state.value
+        _state.value = current.copy(autoBatterySaverEnabled = enabled)
+        updateBatteryTelemetry(
+            batteryPercent = current.batteryLevelPercent,
+            isCharging = current.isDeviceCharging,
+            isSimulated = current.isBatterySimulationOverride
+        )
+    }
+
+    /**
+     * Feeds live or simulated battery telemetry into the Rust engine (`battery_saver.rs` +
+     * `focus_fsm.rs::BatteryLevelObserved`) to compute the deterministic power state
+     * (`Normal` vs `BatterySaver` when `< 20%` and unplugged) and apply reduced background
+     * polling intervals across Sentinal services.
+     */
+    fun updateBatteryTelemetry(
+        batteryPercent: Int,
+        isCharging: Boolean,
+        isSimulated: Boolean = false
+    ): SentinalRustCoreBridge.RustBatterySaverOutcome {
+        val current = _state.value
+        val config = SentinalRustCoreBridge.RustBatterySaverConfig(
+            autoBatterySaverEnabled = current.autoBatterySaverEnabled,
+            thresholdPercent = SentinalRustCoreBridge.BATTERY_SAVER_THRESHOLD_PERCENT,
+            forceBatterySaver = false
+        )
+        val outcome = rustBatterySaver.evaluateBatterySaver(
+            batteryPercent = batteryPercent,
+            isCharging = isCharging,
+            config = config
+        )
+
+        // Also step the Rust Focus State Machine with BatteryLevelObserved for deterministic trace alignment
+        rustFocusStateMachine.stepStateMachine(
+            current = SentinalRustCoreBridge.RustFocusEngineState.fromSessionState(current),
+            event = SentinalRustCoreBridge.RustFocusEvent.BatteryLevelObserved(
+                batteryPercent = outcome.batteryPercent,
+                isCharging = outcome.isCharging,
+                autoBatterySaverEnabled = current.autoBatterySaverEnabled
+            )
+        )
+
+        val wasBatterySaver = current.isRustBatterySaverActive
+        val isNowBatterySaver = outcome.powerState == SentinalRustCoreBridge.RustEnginePowerState.BATTERY_SAVER
+
+        _state.value = current.copy(
+            batteryLevelPercent = outcome.batteryPercent,
+            isDeviceCharging = outcome.isCharging,
+            isRustBatterySaverActive = isNowBatterySaver,
+            gameDetectorPollIntervalMs = outcome.cadence.gameDetectorPollMs,
+            scheduleWatcherPollIntervalMs = outcome.cadence.scheduleWatcherPollMs,
+            foregroundTickerIntervalMs = outcome.cadence.foregroundTickerMs,
+            backgroundFrequencyScalePercent = outcome.cadence.frequencyScalePercent,
+            batterySaverReason = outcome.reason,
+            isBatterySimulationOverride = isSimulated
+        )
+
+        if (wasBatterySaver != isNowBatterySaver) {
+            Log.i(
+                TAG,
+                "Rust Engine Power State -> ${outcome.powerState.displayName} " +
+                    "(battery=${outcome.batteryPercent}%, charging=${outcome.isCharging}, " +
+                    "gamePoll=${outcome.cadence.gameDetectorPollMs}ms, " +
+                    "schedulePoll=${outcome.cadence.scheduleWatcherPollMs}ms, " +
+                    "ticker=${outcome.cadence.foregroundTickerMs}ms)"
+            )
+            // Restart schedule watcher immediately so the new cadence takes effect without waiting for a 60s sleep
+            startWorkScheduleWatcher()
+        }
+
+        return outcome
+    }
+
+    fun isRustBatterySaverActive(): Boolean = _state.value.isRustBatterySaverActive
+
+    fun getEffectiveGameDetectorPollIntervalMs(): Long = _state.value.gameDetectorPollIntervalMs
+
+    fun getEffectiveScheduleWatcherPollIntervalMs(): Long = _state.value.scheduleWatcherPollIntervalMs
+
+    fun getEffectiveForegroundTickerIntervalMs(): Long = _state.value.foregroundTickerIntervalMs
+
     private fun startWorkScheduleWatcher() {
         workScheduleWatcherJob?.cancel()
         scheduleNextWorkScheduleAlarm()
@@ -1924,7 +2106,7 @@ class FocusStateManager private constructor(context: Context) {
                 } catch (e: Exception) {
                     Log.w(TAG, "Schedule watcher check failed: ${e.message}")
                 }
-                delay(15_000L)
+                delay(getEffectiveScheduleWatcherPollIntervalMs())
             }
         }
     }
@@ -3612,6 +3794,7 @@ class FocusStateManager private constructor(context: Context) {
         private const val KEY_ASK_BEFORE_GAME_ACTIVATION = "key_ask_before_game_activation"
         private const val KEY_GLOBAL_FOCUS_RULES_ENABLED = "key_global_focus_rules_enabled"
         private const val KEY_ENFORCE_GLOBAL_RULES_STANDBY = "key_enforce_global_rules_standby"
+        private const val KEY_AUTO_BATTERY_SAVER_ENABLED = "key_auto_battery_saver_enabled"
         private const val REQUEST_CODE_EXPIRATION_ALARM = 9401
         private const val REQUEST_CODE_WORK_SCHEDULE_ALARM = 9402
         private const val REQUEST_CODE_SLEEP_SCHEDULE_ALARM = 9403
