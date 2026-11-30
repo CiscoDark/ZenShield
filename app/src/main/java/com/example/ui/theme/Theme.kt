@@ -498,6 +498,25 @@ object ExpressiveMotion {
         )
     }
 
+    /**
+     * Smooth, fluid spring tuned for container size morphs, staggered card reveals,
+     * and full-screen overlay glides without jittery bounce.
+     */
+    fun <T> fluidSpatialSpring() = run {
+        val cfg = _configFlow.value
+        val scale = effectiveScaleFactor(cfg)
+        val damping = if (scale <= 0.01f) {
+            Spring.DampingRatioNoBouncy
+        } else {
+            (cfg.customDampingRatio + 0.12f).coerceIn(0.68f, 0.92f)
+        }
+        val stiffness = computeScaledStiffness(cfg.customBaseStiffness * 0.92f, scale)
+        spring<T>(
+            dampingRatio = damping,
+            stiffness = stiffness
+        )
+    }
+
     fun <T> snappySpatialSpring() = run {
         val cfg = _configFlow.value
         val scale = effectiveScaleFactor(cfg)

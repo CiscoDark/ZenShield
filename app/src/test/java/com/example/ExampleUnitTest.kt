@@ -647,6 +647,60 @@ class ExampleUnitTest {
         assertEquals(0L, emptySnap.totalActiveFocusMinutes)
         assertEquals(0.0, emptySnap.activeFocusHours, 0.001)
     }
+
+    @Test
+    fun adaptiveLayoutAndFluidMotion_scaleAcrossPhoneFoldableTabletAndLargeFonts() {
+        val narrowLargeFont = com.example.ui.SentinalAdaptiveLayout.fromConstraints(
+            maxWidth = androidx.compose.ui.unit.Dp(340f),
+            fontScale = 1.45f
+        )
+        assertEquals(com.example.ui.SentinalWindowWidthClass.COMPACT, narrowLargeFont.widthClass)
+        assertTrue(narrowLargeFont.isNarrowPhone)
+        assertTrue(narrowLargeFont.isLargeFontScale)
+        assertTrue(narrowLargeFont.shouldStackCompactRows)
+        assertFalse(narrowLargeFont.useNavigationRail)
+        assertEquals(1, narrowLargeFont.bentoColumns)
+        assertEquals(1, narrowLargeFont.quickRulesColumns)
+
+        val standardPhone = com.example.ui.SentinalAdaptiveLayout.fromConstraints(
+            maxWidth = androidx.compose.ui.unit.Dp(411f),
+            fontScale = 1.0f
+        )
+        assertEquals(com.example.ui.SentinalWindowWidthClass.COMPACT, standardPhone.widthClass)
+        assertFalse(standardPhone.shouldStackCompactRows)
+        assertFalse(standardPhone.useNavigationRail)
+        assertFalse(standardPhone.useTwoPaneLayout)
+        assertEquals(2, standardPhone.bentoColumns)
+
+        val phoneLargeFont = com.example.ui.SentinalAdaptiveLayout.fromConstraints(
+            maxWidth = androidx.compose.ui.unit.Dp(411f),
+            fontScale = 1.35f
+        )
+        assertTrue(phoneLargeFont.isLargeFontScale)
+        assertTrue(phoneLargeFont.shouldStackCompactRows)
+
+        val foldableMedium = com.example.ui.SentinalAdaptiveLayout.fromConstraints(
+            maxWidth = androidx.compose.ui.unit.Dp(680f),
+            fontScale = 1.0f
+        )
+        assertEquals(com.example.ui.SentinalWindowWidthClass.MEDIUM, foldableMedium.widthClass)
+        assertTrue(foldableMedium.useNavigationRail)
+        assertFalse(foldableMedium.useTwoPaneLayout)
+        assertEquals(3, foldableMedium.bentoColumns)
+
+        val tabletExpanded = com.example.ui.SentinalAdaptiveLayout.fromConstraints(
+            maxWidth = androidx.compose.ui.unit.Dp(1024f),
+            fontScale = 1.0f
+        )
+        assertEquals(com.example.ui.SentinalWindowWidthClass.EXPANDED, tabletExpanded.widthClass)
+        assertTrue(tabletExpanded.useNavigationRail)
+        assertTrue(tabletExpanded.useTwoPaneLayout)
+
+        // Verify fluidSpatialSpring respects ExpressiveMotion configuration
+        val fluidSpring = com.example.ui.theme.ExpressiveMotion.fluidSpatialSpring<Float>()
+        assertTrue(fluidSpring.dampingRatio in 0.68f..1.0f)
+        assertTrue(fluidSpring.stiffness > 0f)
+    }
 }
 
 

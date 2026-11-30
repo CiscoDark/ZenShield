@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -7,6 +8,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -47,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.example.core.FocusProfile
 import com.example.core.FocusStateManager
 import com.example.ui.theme.ExpressiveHaptics
+import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -76,12 +80,14 @@ private data class ModeUsageRowSpec(
  * Displays active focus hours, today's focus time, consecutive-day streak,
  * top focus mode, distractions blocked, and a segmented per-mode breakdown.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RustUsageStatisticsCard(
     stateManager: FocusStateManager,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val adaptive = LocalSentinalAdaptiveLayout.current
     val usage by stateManager.rustUsageStatsFlow.collectAsState()
     val sessionState by stateManager.state.collectAsState()
 
@@ -112,6 +118,7 @@ fun RustUsageStatisticsCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
+            .animateContentSize(animationSpec = ExpressiveMotion.fluidSpatialSpring())
             .testTag("rust_usage_statistics_card"),
         shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(
@@ -121,8 +128,8 @@ fun RustUsageStatisticsCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(adaptive.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. Header Row with JNI Bridge telemetry badge & manual refresh action
             Row(
@@ -234,49 +241,10 @@ fun RustUsageStatisticsCard(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = "TOTAL ACTIVE FOCUS",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.8.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(
-                                verticalAlignment = Alignment.Bottom,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = String.format(Locale.US, "%.2f", usage.activeFocusHours),
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 34.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.testTag("rust_active_focus_hours_value")
-                                )
-                                Text(
-                                    text = "hrs",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(bottom = 5.dp)
-                                )
-                            }
-                            Text(
-                                text = "${formatRustFocusDuration(usage.totalActiveFocusMinutes)} across ${usage.activeDaysCount} active day${if (usage.activeDaysCount == 1) "" else "s"}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        // Streak & Live Session Badges
-                        Column(
-                            horizontalAlignment = Alignment.End,
+                    // Hero Focus Hours + Adaptive Streak/Live Badges (stacks cleanly on narrow/large font)
+                    val badgesContent: @Composable () -> Unit = {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Surface(
@@ -300,6 +268,7 @@ fun RustUsageStatisticsCard(
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        maxLines = 1,
                                         modifier = Modifier.testTag("rust_usage_streak_badge")
                                     )
                                 }
@@ -327,7 +296,8 @@ fun RustUsageStatisticsCard(
                                             fontFamily = JetBrainsMonoFontFamily,
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.ExtraBold,
-                                            color = Color(0xFF10B981)
+                                            color = Color(0xFF10B981),
+                                            maxLines = 1
                                         )
                                     }
                                 }
@@ -341,6 +311,8 @@ fun RustUsageStatisticsCard(
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                     )
                                 }
@@ -348,11 +320,100 @@ fun RustUsageStatisticsCard(
                         }
                     }
 
-                    // Today Focus Strip
-                    Row(
+                    if (adaptive.shouldStackCompactRows) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "TOTAL ACTIVE FOCUS",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.8.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                verticalAlignment = Alignment.Bottom,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = String.format(Locale.US, "%.2f", usage.activeFocusHours),
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 32.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.testTag("rust_active_focus_hours_value")
+                                )
+                                Text(
+                                    text = "hrs",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(bottom = 4.dp)
+                                )
+                            }
+                            Text(
+                                text = "${formatRustFocusDuration(usage.totalActiveFocusMinutes)} across ${usage.activeDaysCount} active day${if (usage.activeDaysCount == 1) "" else "s"}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            badgesContent()
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = "TOTAL ACTIVE FOCUS",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.8.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.Bottom,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = String.format(Locale.US, "%.2f", usage.activeFocusHours),
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 34.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.testTag("rust_active_focus_hours_value")
+                                    )
+                                    Text(
+                                        text = "hrs",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(bottom = 5.dp)
+                                    )
+                                }
+                                Text(
+                                    text = "${formatRustFocusDuration(usage.totalActiveFocusMinutes)} across ${usage.activeDaysCount} active day${if (usage.activeDaysCount == 1) "" else "s"}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                badgesContent()
+                            }
+                        }
+                    }
+
+                    // Today Focus Strip (wraps cleanly under large font scales)
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -394,31 +455,66 @@ fun RustUsageStatisticsCard(
                 }
             }
 
-            // 3. Compact 4-Metric KPI Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                UsageKpiTile(
-                    label = "Sessions",
-                    value = usage.totalSessions.toString(),
-                    modifier = Modifier.weight(1f)
-                )
-                UsageKpiTile(
-                    label = "Avg",
-                    value = "${usage.averageSessionMinutes}m",
-                    modifier = Modifier.weight(1f)
-                )
-                UsageKpiTile(
-                    label = "Longest",
-                    value = formatRustFocusDuration(usage.longestSessionMinutes.toLong()),
-                    modifier = Modifier.weight(1f)
-                )
-                UsageKpiTile(
-                    label = "Blocked",
-                    value = usage.totalDistractionsBlocked.toString(),
-                    modifier = Modifier.weight(1f)
-                )
+            // 3. Adaptive 4-Metric KPI Row (reflows to 2x2 grid on narrow phones or large font scales)
+            if (adaptive.shouldStackCompactRows) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        UsageKpiTile(
+                            label = "Sessions",
+                            value = usage.totalSessions.toString(),
+                            modifier = Modifier.weight(1f)
+                        )
+                        UsageKpiTile(
+                            label = "Avg",
+                            value = "${usage.averageSessionMinutes}m",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        UsageKpiTile(
+                            label = "Longest",
+                            value = formatRustFocusDuration(usage.longestSessionMinutes.toLong()),
+                            modifier = Modifier.weight(1f)
+                        )
+                        UsageKpiTile(
+                            label = "Blocked",
+                            value = usage.totalDistractionsBlocked.toString(),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    UsageKpiTile(
+                        label = "Sessions",
+                        value = usage.totalSessions.toString(),
+                        modifier = Modifier.weight(1f)
+                    )
+                    UsageKpiTile(
+                        label = "Avg",
+                        value = "${usage.averageSessionMinutes}m",
+                        modifier = Modifier.weight(1f)
+                    )
+                    UsageKpiTile(
+                        label = "Longest",
+                        value = formatRustFocusDuration(usage.longestSessionMinutes.toLong()),
+                        modifier = Modifier.weight(1f)
+                    )
+                    UsageKpiTile(
+                        label = "Blocked",
+                        value = usage.totalDistractionsBlocked.toString(),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
             // 4. Segmented Focus Hours Breakdown by Mode

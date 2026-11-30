@@ -18,6 +18,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -41,6 +42,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,10 +52,14 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -62,6 +68,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -166,6 +173,7 @@ import com.example.ui.AutoReplyCustomMessageBottomSheet
 import com.example.ui.CallBouncerEngineCard
 import com.example.ui.CinemaModeDashboardCard
 import com.example.ui.CinemaModeScreen
+import com.example.ui.ExpressiveTactileIconButton
 import com.example.ui.FocusSessionHistoryDashboardCard
 import com.example.ui.FocusSessionHistoryScreen
 import com.example.ui.FocusSessionHistoryViewModel
@@ -174,13 +182,21 @@ import com.example.ui.GamingModeNonInteractiveOverlay
 import com.example.ui.GamingModePopupManager
 import com.example.ui.GamingModeWeeklyComparisonCard
 import com.example.ui.HomeScreenWidgetCard
+import com.example.ui.LocalSentinalAdaptiveLayout
 import com.example.ui.NotificationPriorityRulesCard
+import com.example.ui.ProvideSentinalAdaptiveLayout
 import com.example.ui.QuickSettingsTilesCard
 import com.example.ui.RustCoreInspectorCard
 import com.example.ui.RustUsageStatisticsCard
+import com.example.ui.SentinalAdaptiveNavigationRail
 import com.example.ui.SleepScheduleCard
 import com.example.ui.WeeklyShieldStatsCard
 import com.example.ui.WorkScheduleCard
+import com.example.ui.expressiveBannerEnter
+import com.example.ui.expressiveBannerExit
+import com.example.ui.expressiveEntrance
+import com.example.ui.expressiveOverlayEnter
+import com.example.ui.expressiveOverlayExit
 import com.example.ui.theme.ExpressiveHaptics
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.ExpressiveShapes
@@ -355,202 +371,144 @@ fun ZenShieldDashboardScreen(
         label = "top_badge_corner"
     )
 
-    Box(modifier = modifier.fillMaxSize()) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(topBadgeCorner),
-                                color = if (activeProfile != FocusProfile.OFF) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                },
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Shield,
-                                        contentDescription = null,
-                                        tint = if (activeProfile != FocusProfile.OFF) {
-                                            MaterialTheme.colorScheme.onPrimary
-                                        } else {
-                                            MaterialTheme.colorScheme.primary
-                                        },
-                                        modifier = Modifier.size(21.dp)
-                                    )
-                                }
+    ProvideSentinalAdaptiveLayout(modifier = modifier.fillMaxSize()) {
+        val adaptive = LocalSentinalAdaptiveLayout.current
+
+        Box(modifier = Modifier.fillMaxSize()) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                if (adaptive.useNavigationRail) {
+                    SentinalAdaptiveNavigationRail(
+                        selectedTabIndex = selectedTabIndex,
+                        onTabSelected = { newIndex ->
+                            if (newIndex != selectedTabIndex) {
+                                ExpressiveHaptics.playSpringTap(context)
+                                selectedTabIndex = newIndex
                             }
-                            Column {
+                        }
+                    )
+                }
+
+                Scaffold(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    topBar = {
+                        TopAppBar(
+                            title = {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text(
-                                        text = stringResource(R.string.app_name),
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
                                     Surface(
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f)
+                                        shape = RoundedCornerShape(topBadgeCorner),
+                                        color = if (activeProfile != FocusProfile.OFF) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        },
+                                        modifier = Modifier.size(36.dp)
                                     ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Shield,
+                                                contentDescription = null,
+                                                tint = if (activeProfile != FocusProfile.OFF) {
+                                                    MaterialTheme.colorScheme.onPrimary
+                                                } else {
+                                                    MaterialTheme.colorScheme.primary
+                                                },
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "M3 EXPRESSIVE",
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontSize = 9.sp,
+                                            text = stringResource(R.string.app_name),
+                                            style = MaterialTheme.typography.titleLarge,
                                             fontWeight = FontWeight.ExtraBold,
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = when (selectedTab) {
+                                                SentinalWorkspaceTab.SHIELD -> "Command Center & Focus Profiles"
+                                                SentinalWorkspaceTab.ANALYTICS -> "7-Day Call & Alert Telemetry"
+                                                SentinalWorkspaceTab.RULES -> "Call Bouncer & Auto-Reply Engine"
+                                                SentinalWorkspaceTab.SYSTEM -> "Material You Studio & Permissions"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
-                                Text(
-                                    text = when (selectedTab) {
-                                        SentinalWorkspaceTab.SHIELD -> "Command Center & Focus Profiles"
-                                        SentinalWorkspaceTab.ANALYTICS -> "7-Day Call & Alert Telemetry"
-                                        SentinalWorkspaceTab.RULES -> "Call Bouncer & Auto-Reply Engine"
-                                        SentinalWorkspaceTab.SYSTEM -> "Material You Studio & Permissions"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    },
-                    actions = {
-                        Surface(
-                            shape = RoundedCornerShape(22.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier
-                                .padding(end = 8.dp)
-                                .clickable {
-                                    ExpressiveHaptics.playSpringTap(context)
-                                    showSessionHistoryFullScreen = true
-                                }
-                                .testTag("open_session_history_quick_action")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.BarChart,
+                            },
+                            actions = {
+                                ExpressiveTactileIconButton(
+                                    icon = Icons.Rounded.BarChart,
                                     contentDescription = "Open Focus Session History",
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(16.dp)
+                                    onClick = { showSessionHistoryFullScreen = true },
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    borderColor = null,
+                                    testTagName = "open_session_history_quick_action"
                                 )
-                                Text(
-                                    text = "History",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                            }
-                        }
-
-                        val whitelistInteraction = remember { MutableInteractionSource() }
-                        val isWhitelistPressed by whitelistInteraction.collectIsPressedAsState()
-                        val whitelistCorner by animateDpAsState(
-                            targetValue = if (isWhitelistPressed) 11.dp else 22.dp,
-                            animationSpec = ExpressiveMotion.snappySpatialSpring(),
-                            label = "whitelist_corner"
-                        )
-                        val whitelistScale by animateFloatAsState(
-                            targetValue = if (isWhitelistPressed) 0.94f else 1f,
-                            animationSpec = ExpressiveMotion.snappySpatialSpring(),
-                            label = "whitelist_scale"
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(whitelistCorner),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(
-                                1.2.dp,
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                            ),
-                            modifier = Modifier
-                                .padding(end = 12.dp)
-                                .graphicsLayer {
-                                    scaleX = whitelistScale
-                                    scaleY = whitelistScale
-                                }
-                                .clickable(
-                                    interactionSource = whitelistInteraction,
-                                    indication = null
-                                ) {
-                                    ExpressiveHaptics.playSpringTap(context)
-                                    showWhitelistSheet = true
-                                }
-                                .testTag("app_whitelist_quick_action")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Apps,
+                                ExpressiveTactileIconButton(
+                                    icon = Icons.Rounded.Apps,
                                     contentDescription = "Open App Whitelist",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
+                                    onClick = { showWhitelistSheet = true },
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = MaterialTheme.colorScheme.primary,
+                                    borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                                    modifier = Modifier.padding(end = 6.dp),
+                                    testTagName = "app_whitelist_quick_action"
                                 )
-                                Text(
-                                    text = "Whitelist",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = MaterialTheme.colorScheme.surface
+                            )
+                        )
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    )
-                )
-            },
-            bottomBar = {
-                FloatingExpressivePillToolbar(
-                    selectedTabIndex = selectedTabIndex,
-                    onTabSelected = { newIndex ->
-                        if (newIndex != selectedTabIndex) {
-                            ExpressiveHaptics.playSpringTap(context)
-                            selectedTabIndex = newIndex
+                    bottomBar = {
+                        if (!adaptive.useNavigationRail) {
+                            FloatingExpressivePillToolbar(
+                                selectedTabIndex = selectedTabIndex,
+                                onTabSelected = { newIndex ->
+                                    if (newIndex != selectedTabIndex) {
+                                        ExpressiveHaptics.playSpringTap(context)
+                                        selectedTabIndex = newIndex
+                                    }
+                                }
+                            )
                         }
                     }
-                )
-            }
-        ) { innerPadding ->
-            // Directional spatial slide + spring-scale workspace transition
-            AnimatedContent(
-                targetState = selectedTab,
-                transitionSpec = {
-                    val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                    (slideInHorizontally(
-                        animationSpec = ExpressiveMotion.bouncySpatialSpring()
-                    ) { fullWidth -> direction * (fullWidth / 5) } +
-                        fadeIn(animationSpec = ExpressiveMotion.smoothColorSpring()) +
-                        scaleIn(initialScale = 0.95f, animationSpec = ExpressiveMotion.bouncySpatialSpring()))
-                        .togetherWith(
-                            slideOutHorizontally(
-                                animationSpec = ExpressiveMotion.snappySpatialSpring()
-                            ) { fullWidth -> -direction * (fullWidth / 6) } +
-                                fadeOut(animationSpec = ExpressiveMotion.smoothColorSpring()) +
-                                scaleOut(targetScale = 0.95f, animationSpec = ExpressiveMotion.snappySpatialSpring())
-                        )
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-                label = "workspace_tab_transition"
-            ) { currentTab ->
-                when (currentTab) {
+                ) { innerPadding ->
+                    // Directional spatial slide + fluid spring workspace transition
+                    AnimatedContent(
+                        targetState = selectedTab,
+                        transitionSpec = {
+                            val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                            (slideInHorizontally(
+                                animationSpec = ExpressiveMotion.fluidSpatialSpring()
+                            ) { fullWidth -> direction * (fullWidth / 6) } +
+                                fadeIn(animationSpec = ExpressiveMotion.smoothColorSpring()) +
+                                scaleIn(initialScale = 0.97f, animationSpec = ExpressiveMotion.fluidSpatialSpring()))
+                                .togetherWith(
+                                    slideOutHorizontally(
+                                        animationSpec = ExpressiveMotion.snappySpatialSpring()
+                                    ) { fullWidth -> -direction * (fullWidth / 7) } +
+                                        fadeOut(animationSpec = ExpressiveMotion.smoothColorSpring()) +
+                                        scaleOut(targetScale = 0.97f, animationSpec = ExpressiveMotion.snappySpatialSpring())
+                                )
+                        },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                        label = "workspace_tab_transition"
+                    ) { currentTab ->
+                        when (currentTab) {
                     SentinalWorkspaceTab.SHIELD -> {
                         ShieldCommandCenterTab(
                             state = state,
@@ -641,14 +599,59 @@ fun ZenShieldDashboardScreen(
                             }
                         )
                     }
+                    }
+                }
+            }
+            }
+
+            // Non-interactive touch-passthrough Gaming Mode pop-up pill at top of screen
+            GamingModeNonInteractiveOverlay(
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+
+            // Smooth spring-animated full-screen overlays (Cinema Mode & Session History)
+            AnimatedVisibility(
+                visible = showCinemaFullScreen,
+                enter = expressiveOverlayEnter(),
+                exit = expressiveOverlayExit(),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                BackHandler(enabled = showCinemaFullScreen) {
+                    showCinemaFullScreen = false
+                }
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    CinemaModeScreen(
+                        stateManager = stateManager,
+                        onBack = { showCinemaFullScreen = false },
+                        onCustomizeAutoReply = { showAutoReplySheet = true }
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = showSessionHistoryFullScreen,
+                enter = expressiveOverlayEnter(),
+                exit = expressiveOverlayExit(),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                BackHandler(enabled = showSessionHistoryFullScreen) {
+                    showSessionHistoryFullScreen = false
+                }
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    FocusSessionHistoryScreen(
+                        stateManager = stateManager,
+                        historyViewModel = historyViewModel,
+                        onBack = { showSessionHistoryFullScreen = false }
+                    )
                 }
             }
         }
-
-        // Non-interactive touch-passthrough Gaming Mode pop-up pill at top of screen
-        GamingModeNonInteractiveOverlay(
-            modifier = Modifier.align(Alignment.TopCenter)
-        )
     }
 
     if (showWhitelistSheet) {
@@ -671,32 +674,6 @@ fun ZenShieldDashboardScreen(
             stateManager = stateManager,
             onDismissRequest = { showAutoReplySheet = false }
         )
-    }
-
-    if (showCinemaFullScreen) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background
-        ) {
-            CinemaModeScreen(
-                stateManager = stateManager,
-                onBack = { showCinemaFullScreen = false },
-                onCustomizeAutoReply = { showAutoReplySheet = true }
-            )
-        }
-    }
-
-    if (showSessionHistoryFullScreen) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background
-        ) {
-            FocusSessionHistoryScreen(
-                stateManager = stateManager,
-                historyViewModel = historyViewModel,
-                onBack = { showSessionHistoryFullScreen = false }
-            )
-        }
     }
 }
 
@@ -877,11 +854,15 @@ fun FloatingExpressivePillToolbar(
     onTabSelected: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val adaptive = LocalSentinalAdaptiveLayout.current
     Box(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 18.dp, vertical = 10.dp)
+            .padding(
+                horizontal = if (adaptive.isNarrowPhone) 12.dp else 18.dp,
+                vertical = 10.dp
+            )
             .testTag("expressive_floating_pill_toolbar"),
         contentAlignment = Alignment.Center
     ) {
@@ -900,12 +881,14 @@ fun FloatingExpressivePillToolbar(
                     )
                 )
             ),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 460.dp)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -968,17 +951,22 @@ fun FloatingExpressivePillToolbar(
                             .clip(RoundedCornerShape(pillCorner))
                             .clickable(
                                 interactionSource = interactionSource,
-                                indication = null
+                                indication = LocalIndication.current
                             ) { onTabSelected(index) }
                             .testTag(tab.tag)
                     ) {
                         Row(
                             modifier = Modifier.padding(
-                                horizontal = if (isSelected) 16.dp else 14.dp,
+                                horizontal = when {
+                                    isSelected && adaptive.isNarrowPhone -> 12.dp
+                                    isSelected -> 16.dp
+                                    adaptive.isNarrowPhone -> 11.dp
+                                    else -> 14.dp
+                                },
                                 vertical = 10.dp
                             ),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
                                 imageVector = tab.icon,
@@ -988,9 +976,9 @@ fun FloatingExpressivePillToolbar(
                             )
 
                             AnimatedVisibility(
-                                visible = isSelected,
+                                visible = isSelected && !(adaptive.isNarrowPhone && adaptive.isLargeFontScale),
                                 enter = expandHorizontally(
-                                    animationSpec = ExpressiveMotion.bouncySpatialSpring()
+                                    animationSpec = ExpressiveMotion.fluidSpatialSpring()
                                 ) + fadeIn(animationSpec = ExpressiveMotion.smoothColorSpring()),
                                 exit = shrinkHorizontally(
                                     animationSpec = ExpressiveMotion.snappySpatialSpring()
@@ -1001,7 +989,8 @@ fun FloatingExpressivePillToolbar(
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = contentColor,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -1028,60 +1017,61 @@ private fun ShieldCommandCenterTab(
     onOpenAutoReplySheet: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val adaptive = LocalSentinalAdaptiveLayout.current
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        // 1. Hero Status Header Card (with Live Animated Shield Emblem + Custom Duration Slider + Auto-Reply Toggle)
-        item {
-            HeroStatusHeaderCard(
-                state = state,
-                activeProfile = activeProfile,
-                headerBgColor = headerBgColor,
-                onDurationSelected = { duration ->
-                    ExpressiveHaptics.playSpringTap(context)
-                    stateManager.setDuration(duration)
-                },
-                onCustomDurationMinutesChanged = { minutes ->
-                    stateManager.setCustomDurationMinutes(minutes)
-                },
-                onAdjustMinutes = { deltaMinutes ->
-                    ExpressiveHaptics.playSpringTap(context)
-                    stateManager.adjustRemainingTime(context, deltaMinutes.toLong())
-                },
-                onToggleAutoReply = {
-                    stateManager.toggleAutoReply()
-                },
-                onTimerExpired = {
-                    stateManager.checkAndExpireIfNeeded()
-                },
-                onToggleFocus = {
-                    stateManager.resetSessionCaches()
-                    if (activeProfile == FocusProfile.OFF) {
-                        stateManager.setProfile(FocusProfile.DO_NOT_DISTURB, state.durationOption)
-                    } else {
-                        stateManager.setProfile(FocusProfile.OFF)
-                    }
+    val heroSectionContent: @Composable () -> Unit = {
+        HeroStatusHeaderCard(
+            state = state,
+            activeProfile = activeProfile,
+            headerBgColor = headerBgColor,
+            onDurationSelected = { duration ->
+                ExpressiveHaptics.playSpringTap(context)
+                stateManager.setDuration(duration)
+            },
+            onCustomDurationMinutesChanged = { minutes ->
+                stateManager.setCustomDurationMinutes(minutes)
+            },
+            onAdjustMinutes = { deltaMinutes ->
+                ExpressiveHaptics.playSpringTap(context)
+                stateManager.adjustRemainingTime(context, deltaMinutes.toLong())
+            },
+            onToggleAutoReply = {
+                stateManager.toggleAutoReply()
+            },
+            onTimerExpired = {
+                stateManager.checkAndExpireIfNeeded()
+            },
+            onToggleFocus = {
+                stateManager.resetSessionCaches()
+                if (activeProfile == FocusProfile.OFF) {
+                    stateManager.setProfile(FocusProfile.DO_NOT_DISTURB, state.durationOption)
+                } else {
+                    stateManager.setProfile(FocusProfile.OFF)
                 }
-            )
-        }
+            },
+            modifier = Modifier.expressiveEntrance(0)
+        )
+    }
 
-        // 1b. Rust Engine Battery Saver Banner (auto-activates when battery < 20% unplugged)
-        if (state.isRustBatterySaverActive) {
-            item(key = "rust_battery_saver_active_banner") {
+    val statusBannersContent: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            AnimatedVisibility(
+                visible = state.isRustBatterySaverActive,
+                enter = expressiveBannerEnter(),
+                exit = expressiveBannerExit()
+            ) {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
                         .clickable { onOpenSystemTab() }
                         .testTag("home_battery_saver_active_banner")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -1096,7 +1086,9 @@ private fun ShieldCommandCenterTab(
                                 text = "Rust Battery Saver Active (${state.batteryLevelPercent}% Battery)",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "Background polling throttled to ${state.backgroundFrequencyScalePercent}% frequency (Game ${state.gameDetectorPollIntervalMs / 1000}s • Schedule ${state.scheduleWatcherPollIntervalMs / 1000}s)",
@@ -1107,57 +1099,56 @@ private fun ShieldCommandCenterTab(
                     }
                 }
             }
-        }
 
-        // 2. Compact Permission Shortcut Banner (links directly to unified Settings Permissions Hub when any of 6 is missing)
-        if (grantedPermissionsCount < 6) {
-            item {
+            AnimatedVisibility(
+                visible = grantedPermissionsCount < 6,
+                enter = expressiveBannerEnter(),
+                exit = expressiveBannerExit()
+            ) {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
                         .clickable { onOpenSystemTab() }
                         .testTag("home_permissions_shortcut_banner")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Security,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
+                        Icon(
+                            imageVector = Icons.Rounded.Security,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "System Guard Readiness: $grantedPermissionsCount/6 Active",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            Column {
-                                Text(
-                                    text = "System Guard Readiness: $grantedPermissionsCount/6 Active",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                                Text(
-                                    text = "Tap to open Settings and manage all permissions in one place",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
-                                )
-                            }
+                            Text(
+                                text = "Tap to open Settings and manage all permissions in one place",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                            )
                         }
                     }
                 }
             }
         }
+    }
 
-        // 3. 2x2 Bento Focus Profile Selector Grid + Off Status Chip
-        item(key = "focus_profile_bento_section") {
+    val focusMatrixSectionContent: @Composable () -> Unit = {
+        Column(modifier = Modifier.expressiveEntrance(2)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1167,15 +1158,24 @@ private fun ShieldCommandCenterTab(
                     text = "Focus Mode Matrix",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-                if (activeProfile != FocusProfile.OFF) {
+                AnimatedVisibility(
+                    visible = activeProfile != FocusProfile.OFF,
+                    enter = scaleIn(animationSpec = ExpressiveMotion.bouncySpatialSpring()) + fadeIn(),
+                    exit = scaleOut(animationSpec = ExpressiveMotion.snappySpatialSpring()) + fadeOut()
+                ) {
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
                         modifier = Modifier
+                            .clip(CircleShape)
                             .clickable {
+                                ExpressiveHaptics.playSpringTap(context)
                                 stateManager.resetSessionCaches()
                                 stateManager.setProfile(FocusProfile.OFF)
                             }
@@ -1186,6 +1186,7 @@ private fun ShieldCommandCenterTab(
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onErrorContainer,
+                            maxLines = 1,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                         )
                     }
@@ -1200,15 +1201,167 @@ private fun ShieldCommandCenterTab(
                 }
             )
         }
+    }
 
-        // 3-cinema. Cinema Mode Dashboard Card (2h / 2.5h presets + theater notification blocking toggle)
-        item(key = "cinema_mode_dashboard_section") {
-            CinemaModeDashboardCard(
-                stateManager = stateManager,
-                onOpenFullScreen = onOpenCinemaScreen,
-                onCustomizeAutoReply = onOpenAutoReplySheet
-            )
+    if (adaptive.useTwoPaneLayout) {
+        // EXPANDED (Tablet / Landscape Foldable): Balanced two-pane Command Center
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = adaptive.maxReadableContentWidth)
+                    .padding(horizontal = adaptive.contentHorizontalPadding),
+                horizontalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                // Primary Left Pane: Hero Control + Live Status Banners
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(0.46f)
+                        .fillMaxHeight(),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(adaptive.sectionSpacing)
+                ) {
+                    item(key = "expanded_hero_card") { heroSectionContent() }
+                    item(key = "expanded_status_banners") { statusBannersContent() }
+                }
+
+                // Secondary Right Pane: Focus Mode Matrix, Quick Controls, Schedules & Feeds
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(0.54f)
+                        .fillMaxHeight(),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(adaptive.sectionSpacing)
+                ) {
+                    item(key = "expanded_focus_matrix") { focusMatrixSectionContent() }
+                    item(key = "expanded_cinema_card") {
+                        CinemaModeDashboardCard(
+                            stateManager = stateManager,
+                            onOpenFullScreen = onOpenCinemaScreen,
+                            onCustomizeAutoReply = onOpenAutoReplySheet
+                        )
+                    }
+                    item(key = "expanded_quick_rules") {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Quick Guard Controls",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable { onOpenRulesTab() }
+                                ) {
+                                    Text(
+                                        text = "All Rules →",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+                            QuickRulesBentoGrid(state = state, stateManager = stateManager)
+                        }
+                    }
+                    item(key = "expanded_gaming_comparison") {
+                        GamingModeWeeklyComparisonCard(stateManager = stateManager)
+                    }
+                    item(key = "expanded_call_bouncer") {
+                        CallBouncerEngineCard(
+                            state = state,
+                            stateManager = stateManager,
+                            initiallyExpandedSubGuards = false
+                        )
+                    }
+                    item(key = "expanded_priority_rules") {
+                        NotificationPriorityRulesCard(state = state, stateManager = stateManager)
+                    }
+                    item(key = "expanded_work_sched") {
+                        WorkScheduleCard(state = state, stateManager = stateManager)
+                    }
+                    item(key = "expanded_sleep_sched") {
+                        SleepScheduleCard(state = state, stateManager = stateManager)
+                    }
+                    item(key = "expanded_qs_tiles") {
+                        QuickSettingsTilesCard(state = state, stateManager = stateManager)
+                    }
+                    item(key = "expanded_widget") {
+                        HomeScreenWidgetCard(state = state, stateManager = stateManager)
+                    }
+                    item(key = "expanded_hud") {
+                        LiveNotificationHudPreviewCard(
+                            state = state,
+                            activeProfile = activeProfile,
+                            liveCallsDeclined = weeklyCallsTotal,
+                            liveAlertsSilenced = weeklySilencedTotal,
+                            stateManager = stateManager
+                        )
+                    }
+                    item(key = "expanded_intercepts") {
+                        LiveInterceptsActivityFeedCard(state = state, stateManager = stateManager)
+                    }
+                }
+            }
         }
+        return
+    }
+
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = adaptive.maxReadableContentWidth),
+            contentPadding = PaddingValues(
+                start = adaptive.contentHorizontalPadding,
+                top = 8.dp,
+                end = adaptive.contentHorizontalPadding,
+                bottom = 28.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(adaptive.sectionSpacing)
+        ) {
+            // 1. Hero Status Header Card (with Live Animated Shield Emblem + Custom Duration Slider + Auto-Reply Toggle)
+            item(key = "hero_status_header_section") {
+                heroSectionContent()
+            }
+
+            // 1b & 2. Animated Conditional Status Banners (Battery Saver + System Guard Readiness)
+            if (state.isRustBatterySaverActive || grantedPermissionsCount < 6) {
+                item(key = "home_status_banners_section") {
+                    Box(modifier = Modifier.expressiveEntrance(1)) {
+                        statusBannersContent()
+                    }
+                }
+            }
+
+            // 3. Adaptive Bento Focus Profile Selector Grid + Animated Off Status Chip
+            item(key = "focus_profile_bento_section") {
+                focusMatrixSectionContent()
+            }
+
+            // 3-cinema. Cinema Mode Dashboard Card (2h / 2.5h presets + theater notification blocking toggle)
+            item(key = "cinema_mode_dashboard_section") {
+                CinemaModeDashboardCard(
+                    stateManager = stateManager,
+                    onOpenFullScreen = onOpenCinemaScreen,
+                    onCustomizeAutoReply = onOpenAutoReplySheet
+                )
+            }
 
         // 3-gaming-comparison. Gaming Mode Time Comparison (This Week vs Last Week)
         item(key = "gaming_weekly_comparison_section") {
@@ -1479,6 +1632,7 @@ private fun ShieldCommandCenterTab(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -2223,6 +2377,7 @@ private fun QuickStatPill(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AnalyticsTelemetryTab(
     state: FocusSessionState,
@@ -2233,114 +2388,209 @@ private fun AnalyticsTelemetryTab(
     onOpenFullSessionHistory: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val adaptive = LocalSentinalAdaptiveLayout.current
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        // 0. Rust Core Usage Statistics (Active Focus Hours via JNI Bridge)
-        item(key = "analytics_rust_usage_statistics") {
-            RustUsageStatisticsCard(stateManager = stateManager)
-        }
-
-        // 0a. Focus Session History (Room Database + Recharts-inspired Bar & Line Chart)
-        item(key = "analytics_focus_session_history") {
-            FocusSessionHistoryDashboardCard(
-                stateManager = stateManager,
-                historyViewModel = historyViewModel,
-                onOpenFullScreen = onOpenFullSessionHistory
+    val policyCardContent: @Composable () -> Unit = {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
             )
-        }
-
-        // 0b. Gaming Mode Time Comparison Dashboard (This Week vs Last Week)
-        item(key = "analytics_gaming_weekly_comparison") {
-            GamingModeWeeklyComparisonCard(
-                stateManager = stateManager,
-                historyViewModel = historyViewModel
-            )
-        }
-
-        // 1. Primary Recharts-Style Weekly Telemetry Card
-        item {
-            WeeklyShieldStatsCard(
-                stateManager = stateManager,
-                historyViewModel = historyViewModel
-            )
-        }
-
-        // 2. Live Intercepts Activity Feed
-        item {
-            LiveInterceptsActivityFeedCard(
-                state = state,
-                stateManager = stateManager
-            )
-        }
-
-        // 3. Current Session Guard Policy Breakdown
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(28.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
-                )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(adaptive.cardPadding),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                Text(
+                    text = "Dispatch & Suppression Telemetry Policy",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "• Declined Incoming Calls: Automatically dispatches your profile auto-reply message when enabled (3-min per-caller cooldown).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "• Outgoing Calls Placed by You: Tracked and exempted so recipients you dial never receive an automated focus reply.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "• Incoming Chat & SMS Messages: Quietly silenced and dismissed during active Focus without sending automated replies.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "Dispatch & Suppression Telemetry Policy",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        text = "All-Time Blocked: ${state.totalShieldedCalls} Calls • ${state.totalShieldedNotifications} Alerts",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.align(Alignment.CenterVertically)
                     )
-                    Text(
-                        text = "• Declined Incoming Calls: Automatically dispatches your profile auto-reply message when enabled (3-min per-caller cooldown).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "• Outgoing Calls Placed by You: Tracked and exempted so recipients you dial never receive an automated focus reply.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "• Incoming Chat & SMS Messages: Quietly silenced and dismissed during active Focus without sending automated replies.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    TextButton(
+                        onClick = {
+                            ExpressiveHaptics.playNotificationDismissed(context)
+                            stateManager.resetSessionCaches()
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Text(
-                            text = "All-Time Blocked: ${state.totalShieldedCalls} Calls • ${state.totalShieldedNotifications} Alerts",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
                         )
-                        TextButton(
-                            onClick = {
-                                ExpressiveHaptics.playNotificationDismissed(context)
-                                stateManager.resetSessionCaches()
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Reset Cooldowns")
-                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Reset Cooldowns")
                     }
                 }
+            }
+        }
+    }
+
+    if (adaptive.useTwoPaneLayout) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = adaptive.maxReadableContentWidth)
+                    .padding(horizontal = adaptive.contentHorizontalPadding),
+                horizontalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(0.48f)
+                        .fillMaxHeight(),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(adaptive.sectionSpacing)
+                ) {
+                    item(key = "analytics_rust_usage_statistics") {
+                        RustUsageStatisticsCard(
+                            stateManager = stateManager,
+                            modifier = Modifier.expressiveEntrance(0)
+                        )
+                    }
+                    item(key = "analytics_focus_session_history") {
+                        FocusSessionHistoryDashboardCard(
+                            stateManager = stateManager,
+                            historyViewModel = historyViewModel,
+                            onOpenFullScreen = onOpenFullSessionHistory,
+                            modifier = Modifier.expressiveEntrance(1)
+                        )
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(0.52f)
+                        .fillMaxHeight(),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(adaptive.sectionSpacing)
+                ) {
+                    item(key = "analytics_gaming_weekly_comparison") {
+                        GamingModeWeeklyComparisonCard(
+                            stateManager = stateManager,
+                            historyViewModel = historyViewModel,
+                            modifier = Modifier.expressiveEntrance(1)
+                        )
+                    }
+                    item(key = "analytics_weekly_shield") {
+                        WeeklyShieldStatsCard(
+                            stateManager = stateManager,
+                            historyViewModel = historyViewModel,
+                            modifier = Modifier.expressiveEntrance(2)
+                        )
+                    }
+                    item(key = "analytics_live_intercepts") {
+                        LiveInterceptsActivityFeedCard(
+                            state = state,
+                            stateManager = stateManager
+                        )
+                    }
+                    item(key = "analytics_policy_card") {
+                        policyCardContent()
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = adaptive.maxReadableContentWidth),
+            contentPadding = PaddingValues(
+                start = adaptive.contentHorizontalPadding,
+                top = 8.dp,
+                end = adaptive.contentHorizontalPadding,
+                bottom = 28.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(adaptive.sectionSpacing)
+        ) {
+            // 0. Rust Core Usage Statistics (Active Focus Hours via JNI Bridge)
+            item(key = "analytics_rust_usage_statistics") {
+                RustUsageStatisticsCard(
+                    stateManager = stateManager,
+                    modifier = Modifier.expressiveEntrance(0)
+                )
+            }
+
+            // 0a. Focus Session History (Room Database + Recharts-inspired Bar & Line Chart)
+            item(key = "analytics_focus_session_history") {
+                FocusSessionHistoryDashboardCard(
+                    stateManager = stateManager,
+                    historyViewModel = historyViewModel,
+                    onOpenFullScreen = onOpenFullSessionHistory,
+                    modifier = Modifier.expressiveEntrance(1)
+                )
+            }
+
+            // 0b. Gaming Mode Time Comparison Dashboard (This Week vs Last Week)
+            item(key = "analytics_gaming_weekly_comparison") {
+                GamingModeWeeklyComparisonCard(
+                    stateManager = stateManager,
+                    historyViewModel = historyViewModel,
+                    modifier = Modifier.expressiveEntrance(2)
+                )
+            }
+
+            // 1. Primary Recharts-Style Weekly Telemetry Card
+            item {
+                WeeklyShieldStatsCard(
+                    stateManager = stateManager,
+                    historyViewModel = historyViewModel
+                )
+            }
+
+            // 2. Live Intercepts Activity Feed
+            item {
+                LiveInterceptsActivityFeedCard(
+                    state = state,
+                    stateManager = stateManager
+                )
+            }
+
+            // 3. Current Session Guard Policy Breakdown
+            item {
+                policyCardContent()
             }
         }
     }
@@ -2355,12 +2605,24 @@ private fun RulesAndBouncerTab(
     onOpenCinemaScreen: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val adaptive = LocalSentinalAdaptiveLayout.current
 
-    LazyColumn(
+    Box(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentAlignment = Alignment.TopCenter
     ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 760.dp),
+            contentPadding = PaddingValues(
+                start = adaptive.contentHorizontalPadding,
+                top = 8.dp,
+                end = adaptive.contentHorizontalPadding,
+                bottom = 28.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(adaptive.sectionSpacing)
+        ) {
         // 0. Cinema Mode Dashboard Card (2h, 2.5h presets & theater notification blocking toggle)
         item(key = "rules_cinema_mode_card") {
             CinemaModeDashboardCard(
@@ -2522,6 +2784,7 @@ private fun RulesAndBouncerTab(
                 )
             }
         }
+        }
     }
 }
 
@@ -2539,13 +2802,25 @@ private fun SystemAndThemeTab(
     onRequestRuntimePermissions: () -> Unit
 ) {
     val context = LocalContext.current
+    val adaptive = LocalSentinalAdaptiveLayout.current
     val allPermissionsVerified = grantedPermissionsCount >= 6
 
-    LazyColumn(
+    Box(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentAlignment = Alignment.TopCenter
     ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 760.dp),
+            contentPadding = PaddingValues(
+                start = adaptive.contentHorizontalPadding,
+                top = 8.dp,
+                end = adaptive.contentHorizontalPadding,
+                bottom = 28.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(adaptive.sectionSpacing)
+        ) {
         // 1. Unified System Permissions Hub Card (All 6 Permissions Piled in One Place in Settings)
         item {
             ExpandableConfigCard(
@@ -2712,9 +2987,11 @@ private fun SystemAndThemeTab(
                 stateManager = stateManager
             )
         }
+        }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HeroStatusHeaderCard(
     state: FocusSessionState,
@@ -2729,6 +3006,7 @@ fun HeroStatusHeaderCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val adaptive = LocalSentinalAdaptiveLayout.current
     val isActive = activeProfile != FocusProfile.OFF
 
     var remainingSeconds by remember(state.expiresAtMillis, isActive) {
@@ -2762,7 +3040,7 @@ fun HeroStatusHeaderCard(
 
     // Material 3 Expressive Shape Morphing for the Hero Card and Action Button
     val heroCardCorner by animateDpAsState(
-        targetValue = if (isActive) 38.dp else 28.dp,
+        targetValue = if (isActive) 34.dp else 26.dp,
         animationSpec = ExpressiveMotion.bouncySpatialSpring(),
         label = "hero_card_corner"
     )
@@ -2776,7 +3054,7 @@ fun HeroStatusHeaderCard(
         label = "hero_action_btn_corner"
     )
     val actionBtnScale by animateFloatAsState(
-        targetValue = if (isTogglePressed) 0.95f else 1f,
+        targetValue = if (isTogglePressed) 0.96f else 1f,
         animationSpec = ExpressiveMotion.snappySpatialSpring(),
         label = "hero_action_btn_scale"
     )
@@ -2820,57 +3098,27 @@ fun HeroStatusHeaderCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(22.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                    .animateContentSize(animationSpec = ExpressiveMotion.fluidSpatialSpring())
+                    .padding(adaptive.cardPadding),
+                verticalArrangement = Arrangement.spacedBy(if (adaptive.isNarrowPhone) 12.dp else 14.dp)
             ) {
-                // Profile & Live Animated Shield Emblem + Glowing Status Badge
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        LiveAnimatedShieldEmblem(
-                            activeProfile = activeProfile
-                        )
-
-                        Column {
-                            Text(
-                                text = if (isActive) activeProfile.displayName else "Shield Standby",
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = if (isActive) activeProfile.subtitle else "Select a profile below or tap Activate",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    // Glowing Status Badge
+                val statusBadge: @Composable () -> Unit = {
                     Surface(
                         shape = CircleShape,
                         color = if (isActive) Color(0xFF38EF7D).copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant,
                         border = BorderStroke(
                             1.5.dp,
                             if (isActive) Color(0xFF38EF7D) else Color.Gray.copy(alpha = 0.5f)
-                        ),
-                        modifier = Modifier.padding(start = 6.dp)
+                        )
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(8.dp)
+                                    .size(7.dp)
                                     .clip(CircleShape)
                                     .background(if (isActive) Color(0xFF38EF7D) else Color.Gray)
                             )
@@ -2879,14 +3127,74 @@ fun HeroStatusHeaderCard(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
                 }
 
-                // Live Countdown + Quick -15m / +15m Adjusters when Active
-                if (isActive) {
+                // Profile & Live Animated Shield Emblem + Adaptive Glowing Status Badge
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    LiveAnimatedShieldEmblem(
+                        activeProfile = activeProfile
+                    )
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = if (isActive) activeProfile.displayName else "Shield Standby",
+                                style = if (adaptive.isNarrowPhone) {
+                                    MaterialTheme.typography.titleLarge
+                                } else {
+                                    MaterialTheme.typography.headlineSmall
+                                },
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = if (adaptive.shouldStackCompactRows) 0.dp else 8.dp)
+                            )
+                            if (!adaptive.shouldStackCompactRows) {
+                                statusBadge()
+                            }
+                        }
+
+                        Text(
+                            text = if (isActive) activeProfile.subtitle else "Select a profile below or tap Activate",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        if (adaptive.shouldStackCompactRows) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            statusBadge()
+                        }
+                    }
+                }
+
+                // Live Countdown + Quick -15m / +15m Adjusters when Active (smooth spring reveal)
+                AnimatedVisibility(
+                    visible = isActive,
+                    enter = expressiveBannerEnter(),
+                    exit = expressiveBannerExit()
+                ) {
                     val countdownText = if (state.expiresAtMillis != null) {
                         val hours = remainingSeconds / 3600
                         val minutes = (remainingSeconds % 3600) / 60
@@ -2901,21 +3209,22 @@ fun HeroStatusHeaderCard(
                     }
 
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
+                        FlowRow(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.align(Alignment.CenterVertically)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Timer,
@@ -2938,11 +3247,13 @@ fun HeroStatusHeaderCard(
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     modifier = Modifier
+                                        .heightIn(min = 38.dp)
+                                        .clip(CircleShape)
                                         .clickable { onAdjustMinutes(-15) }
                                         .testTag("btn_timer_minus_15")
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Icon(
@@ -2962,11 +3273,13 @@ fun HeroStatusHeaderCard(
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.primaryContainer,
                                     modifier = Modifier
+                                        .heightIn(min = 38.dp)
+                                        .clip(CircleShape)
                                         .clickable { onAdjustMinutes(15) }
                                         .testTag("btn_timer_plus_15")
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Icon(
@@ -3000,14 +3313,14 @@ fun HeroStatusHeaderCard(
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.45f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -3018,7 +3331,12 @@ fun HeroStatusHeaderCard(
                                 text = "Custom Shield Timer (5m – 8h)",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
                             )
                             Surface(
                                 shape = CircleShape,
@@ -3030,6 +3348,7 @@ fun HeroStatusHeaderCard(
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp)
                                 )
                             }
@@ -3058,45 +3377,92 @@ fun HeroStatusHeaderCard(
                     }
                 }
 
-                // Quick Duration Pills: 1h, 2h, Until Turned Off (with M3 Expressive shape morphing)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        DurationOption.FOR_ONE_HOUR to "1h",
-                        DurationOption.FOR_TWO_HOURS to "2h",
-                        DurationOption.UNTIL_TURNED_OFF to "Until Turned Off"
-                    ).forEach { (opt, label) ->
-                        val isSelected = state.durationOption == opt
-                        val chipCorner by animateDpAsState(
-                            targetValue = if (isSelected) 24.dp else 12.dp,
-                            animationSpec = ExpressiveMotion.bouncySpatialSpring(),
-                            label = "duration_chip_corner_$label"
-                        )
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { onDurationSelected(opt) },
-                            label = {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium
-                                )
-                            },
-                            shape = RoundedCornerShape(chipCorner),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                            ),
-                            modifier = Modifier.weight(if (label == "Until Turned Off") 1.4f else 0.8f)
-                        )
+                // Quick Duration Pills: 1h, 2h, Until Turned Off (adaptive FlowRow on narrow/large font)
+                val durationItems = listOf(
+                    DurationOption.FOR_ONE_HOUR to "1h",
+                    DurationOption.FOR_TWO_HOURS to "2h",
+                    DurationOption.UNTIL_TURNED_OFF to "Until Turned Off"
+                )
+                if (adaptive.shouldStackCompactRows) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        durationItems.forEach { (opt, label) ->
+                            val isSelected = state.durationOption == opt
+                            val chipCorner by animateDpAsState(
+                                targetValue = if (isSelected) 24.dp else 12.dp,
+                                animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                                label = "duration_chip_corner_flow_$label"
+                            )
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { onDurationSelected(opt) },
+                                label = {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                shape = RoundedCornerShape(chipCorner),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                modifier = Modifier.heightIn(min = 44.dp)
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        durationItems.forEach { (opt, label) ->
+                            val isSelected = state.durationOption == opt
+                            val chipCorner by animateDpAsState(
+                                targetValue = if (isSelected) 24.dp else 12.dp,
+                                animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                                label = "duration_chip_corner_$label"
+                            )
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { onDurationSelected(opt) },
+                                label = {
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                },
+                                shape = RoundedCornerShape(chipCorner),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                modifier = Modifier
+                                    .weight(if (label == "Until Turned Off") 1.65f else 0.75f)
+                                    .heightIn(min = 44.dp)
+                            )
+                        }
                     }
                 }
 
                 // Quick Declined Call Auto-Reply Toggle Row (Accessible directly on Command Center)
                 val autoReplyRowCorner by animateDpAsState(
-                    targetValue = if (state.autoReplyEnabled) 22.dp else 14.dp,
+                    targetValue = if (state.autoReplyEnabled) 20.dp else 14.dp,
                     animationSpec = ExpressiveMotion.bouncySpatialSpring(),
                     label = "hero_autoreply_row_corner"
                 )
@@ -3113,20 +3479,23 @@ fun HeroStatusHeaderCard(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(autoReplyRowCorner))
                         .clickable { onToggleAutoReply() }
                         .testTag("hero_auto_reply_toggle_row")
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.PhoneCallback,
@@ -3139,7 +3508,9 @@ fun HeroStatusHeaderCard(
                                     text = "Declined Call Auto-Reply",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = if (state.autoReplyEnabled) {
@@ -3148,7 +3519,9 @@ fun HeroStatusHeaderCard(
                                         "OFF • Calls declined silently without reply"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -3161,13 +3534,14 @@ fun HeroStatusHeaderCard(
                     }
                 }
 
-                // Primary Action Button (Morphs corner radius & compresses scale on press)
+                // Primary Action Button (Morphs corner radius & grows gracefully for large system fonts)
                 Button(
                     onClick = onToggleFocus,
                     interactionSource = toggleInteraction,
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
+                        .heightIn(min = 52.dp)
                         .graphicsLayer {
                             scaleX = actionBtnScale
                             scaleY = actionBtnScale
@@ -3182,7 +3556,9 @@ fun HeroStatusHeaderCard(
                     Text(
                         text = if (isActive) "Deactivate Sentinal Shield" else "Activate Focus Shield",
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.ExtraBold
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -3203,6 +3579,8 @@ fun FocusProfileBentoGrid(
     onProfileSelected: (FocusProfile) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val adaptive = LocalSentinalAdaptiveLayout.current
+    val columns = adaptive.bentoColumns
     val profiles = listOf(
         Triple(FocusProfile.DO_NOT_DISTURB, Icons.Rounded.DoNotDisturbOn, "Silences notifications & declines calls"),
         Triple(FocusProfile.GAMING, Icons.Rounded.SportsEsports, "Zero popups, VoIP bouncer & 15s exit grace"),
@@ -3213,12 +3591,15 @@ fun FocusProfileBentoGrid(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        profiles.chunked(2).forEach { rowItems ->
+        profiles.chunked(columns).forEach { rowItems ->
+            val isSingleWideFeatureRow = rowItems.size == 1 && columns > 1
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 rowItems.forEach { (profile, icon, summary) ->
                     val isSelected = activeProfile == profile
@@ -3229,7 +3610,7 @@ fun FocusProfileBentoGrid(
                     val tileCorner by animateDpAsState(
                         targetValue = when {
                             isPressed -> 14.dp
-                            isSelected -> 34.dp
+                            isSelected -> 30.dp
                             else -> 22.dp
                         },
                         animationSpec = ExpressiveMotion.bouncySpatialSpring(),
@@ -3238,7 +3619,7 @@ fun FocusProfileBentoGrid(
                     val iconCorner by animateDpAsState(
                         targetValue = when {
                             isPressed -> 10.dp
-                            isSelected -> 20.dp
+                            isSelected -> 18.dp
                             else -> 13.dp
                         },
                         animationSpec = ExpressiveMotion.bouncySpatialSpring(),
@@ -3246,8 +3627,8 @@ fun FocusProfileBentoGrid(
                     )
                     val tileScale by animateFloatAsState(
                         targetValue = when {
-                            isPressed -> 0.94f
-                            isSelected -> 1.02f
+                            isPressed -> 0.95f
+                            isSelected -> 1.015f
                             else -> 1.0f
                         },
                         animationSpec = ExpressiveMotion.bouncySpatialSpring(),
@@ -3274,6 +3655,7 @@ fun FocusProfileBentoGrid(
                         shadowElevation = if (isSelected) 6.dp else 0.dp,
                         modifier = Modifier
                             .weight(1f)
+                            .fillMaxHeight()
                             .graphicsLayer {
                                 scaleX = tileScale
                                 scaleY = tileScale
@@ -3281,18 +3663,18 @@ fun FocusProfileBentoGrid(
                             .clip(RoundedCornerShape(tileCorner))
                             .clickable(
                                 interactionSource = interactionSource,
-                                indication = null
+                                indication = LocalIndication.current
                             ) { onProfileSelected(profile) }
                             .testTag(testTag)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                        if (isSingleWideFeatureRow) {
+                            // Sleek horizontal card when a single profile occupies the last row
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(iconCorner),
@@ -3308,7 +3690,26 @@ fun FocusProfileBentoGrid(
                                         )
                                     }
                                 }
-
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = profile.displayName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = summary,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 if (isSelected) {
                                     Surface(
                                         shape = CircleShape,
@@ -3326,21 +3727,74 @@ fun FocusProfileBentoGrid(
                                     }
                                 }
                             }
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(iconCorner),
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                        modifier = Modifier.size(38.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = icon,
+                                                contentDescription = null,
+                                                tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
 
-                            Text(
-                                text = profile.displayName,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = summary,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                                    if (isSelected) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = Color(0xFF38EF7D).copy(alpha = 0.22f),
+                                            border = BorderStroke(1.dp, Color(0xFF38EF7D).copy(alpha = 0.6f))
+                                        ) {
+                                            Text(
+                                                text = "ON",
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFF38EF7D),
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Text(
+                                    text = profile.displayName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = summary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
+                    }
+                }
+                // Pad incomplete rows (e.g., 2 items in a 3-column grid) so cards stay uniform width
+                if (!isSingleWideFeatureRow && rowItems.size < columns) {
+                    repeat(columns - rowItems.size) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -3432,15 +3886,18 @@ fun QuickRulesBentoGrid(
         )
     )
 
+    val adaptive = LocalSentinalAdaptiveLayout.current
     Column(
         modifier = modifier
             .fillMaxWidth()
             .testTag("quick_rules_bento_grid"),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        tiles.chunked(2).forEach { rowTiles ->
+        tiles.chunked(adaptive.quickRulesColumns).forEach { rowTiles ->
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 rowTiles.forEach { tile ->
@@ -3457,7 +3914,7 @@ fun QuickRulesBentoGrid(
                         label = "quick_rule_corner_${tile.testTag}"
                     )
                     val scale by animateFloatAsState(
-                        targetValue = if (isPressed) 0.94f else 1f,
+                        targetValue = if (isPressed) 0.95f else 1f,
                         animationSpec = ExpressiveMotion.snappySpatialSpring(),
                         label = "quick_rule_scale_${tile.testTag}"
                     )
@@ -3484,6 +3941,8 @@ fun QuickRulesBentoGrid(
                         ),
                         modifier = Modifier
                             .weight(1f)
+                            .fillMaxHeight()
+                            .heightIn(min = 56.dp)
                             .graphicsLayer {
                                 scaleX = scale
                                 scaleY = scale
@@ -3491,7 +3950,7 @@ fun QuickRulesBentoGrid(
                             .clip(RoundedCornerShape(corner))
                             .clickable(
                                 interactionSource = interactionSource,
-                                indication = null
+                                indication = LocalIndication.current
                             ) { tile.onToggle() }
                             .testTag(tile.testTag)
                     ) {
