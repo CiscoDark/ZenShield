@@ -752,6 +752,130 @@ class ExampleUnitTest {
             com.example.ui.theme.ExpressiveMotion.updateConfig(originalConfig)
         }
     }
+
+    @OptIn(androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi::class)
+    @Test
+    fun windowSizeClassConfigProvider_resolvesSingleMultiPaneBookTabletopAndOverrides() {
+        // 1. Compact Phone (Flat) -> Single-Pane + Bottom Pill Bar
+        val compactSizeClass = androidx.compose.material3.windowsizeclass.WindowSizeClass.calculateFromSize(
+            androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(411f), androidx.compose.ui.unit.Dp(891f))
+        )
+        val phoneConfig = com.example.ui.AdaptiveWindowConfig.resolve(
+            windowSizeClass = compactSizeClass,
+            maxWidthDp = androidx.compose.ui.unit.Dp(411f),
+            maxHeightDp = androidx.compose.ui.unit.Dp(891f),
+            fontScale = 1.0f
+        )
+        assertEquals(
+            androidx.compose.material3.windowsizeclass.WindowWidthSizeClass.Compact,
+            phoneConfig.widthSizeClass
+        )
+        assertEquals(com.example.ui.FoldPosture.FLAT, phoneConfig.foldPosture)
+        assertEquals(com.example.ui.AdaptivePaneMode.SINGLE_PANE, phoneConfig.paneMode)
+        assertFalse(phoneConfig.isMultiPane)
+        assertFalse(phoneConfig.adaptiveLayout.useNavigationRail)
+
+        // 2. Foldable Book Posture (Half-Opened Vertical Hinge) -> Book Two-Pane + Nav Rail + Hinge Clearance
+        val foldableSizeClass = androidx.compose.material3.windowsizeclass.WindowSizeClass.calculateFromSize(
+            androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(720f), androidx.compose.ui.unit.Dp(840f))
+        )
+        val bookConfig = com.example.ui.AdaptiveWindowConfig.resolve(
+            windowSizeClass = foldableSizeClass,
+            maxWidthDp = androidx.compose.ui.unit.Dp(720f),
+            maxHeightDp = androidx.compose.ui.unit.Dp(840f),
+            foldingFeature = com.example.ui.FoldingFeatureSnapshot(
+                isSeparating = true,
+                isHalfOpened = true,
+                isVertical = true,
+                isOccluding = false,
+                hingeThicknessDp = androidx.compose.ui.unit.Dp(16f),
+                hingeCenterFraction = 0.50f
+            )
+        )
+        assertEquals(com.example.ui.FoldPosture.BOOK_POSTURE, bookConfig.foldPosture)
+        assertEquals(com.example.ui.AdaptivePaneMode.TWO_PANE_BOOK, bookConfig.paneMode)
+        assertTrue(bookConfig.isMultiPane)
+        assertTrue(bookConfig.isBookPosture)
+        assertTrue(bookConfig.hinge.isSeparating)
+        assertEquals(16f, bookConfig.hinge.thicknessDp.value, 0.01f)
+        assertTrue(bookConfig.adaptiveLayout.useNavigationRail)
+
+        // 3. Foldable Tabletop Posture (Even on Compact Flip Phone width!) -> Top/Bottom Tabletop Split
+        val tabletopConfig = com.example.ui.AdaptiveWindowConfig.resolve(
+            windowSizeClass = compactSizeClass,
+            maxWidthDp = androidx.compose.ui.unit.Dp(411f),
+            maxHeightDp = androidx.compose.ui.unit.Dp(891f),
+            foldingFeature = com.example.ui.FoldingFeatureSnapshot(
+                isSeparating = true,
+                isHalfOpened = true,
+                isVertical = false,
+                isOccluding = false,
+                hingeThicknessDp = androidx.compose.ui.unit.Dp(10f),
+                hingeCenterFraction = 0.45f
+            )
+        )
+        assertEquals(com.example.ui.FoldPosture.TABLETOP_POSTURE, tabletopConfig.foldPosture)
+        assertEquals(com.example.ui.AdaptivePaneMode.TWO_PANE_TABLETOP, tabletopConfig.paneMode)
+        assertTrue(tabletopConfig.isTabletopPosture)
+        assertEquals(0.45f, tabletopConfig.primaryPaneWeight, 0.001f)
+
+        // 4. Expanded Tablet (Landscape 1024dp x 768dp) -> Two-Pane Horizontal + Nav Rail
+        val tabletSizeClass = androidx.compose.material3.windowsizeclass.WindowSizeClass.calculateFromSize(
+            androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(1024f), androidx.compose.ui.unit.Dp(768f))
+        )
+        val tabletConfig = com.example.ui.AdaptiveWindowConfig.resolve(
+            windowSizeClass = tabletSizeClass,
+            maxWidthDp = androidx.compose.ui.unit.Dp(1024f),
+            maxHeightDp = androidx.compose.ui.unit.Dp(768f)
+        )
+        assertEquals(
+            androidx.compose.material3.windowsizeclass.WindowWidthSizeClass.Expanded,
+            tabletConfig.widthSizeClass
+        )
+        assertEquals(com.example.ui.AdaptivePaneMode.TWO_PANE_HORIZONTAL, tabletConfig.paneMode)
+        assertTrue(tabletConfig.isMultiPane)
+        assertTrue(tabletConfig.adaptiveLayout.useNavigationRail)
+
+        // 5. Live Layout Override Switcher Presets override physical Compact Phone dimensions
+        val overrideBook = com.example.ui.AdaptiveWindowConfig.resolve(
+            windowSizeClass = compactSizeClass,
+            maxWidthDp = androidx.compose.ui.unit.Dp(411f),
+            maxHeightDp = androidx.compose.ui.unit.Dp(891f),
+            overrideMode = com.example.ui.AdaptiveLayoutOverride.FOLDABLE_BOOK
+        )
+        assertTrue(overrideBook.isOverridden)
+        assertEquals(com.example.ui.AdaptivePaneMode.TWO_PANE_BOOK, overrideBook.paneMode)
+        assertTrue(overrideBook.adaptiveLayout.useNavigationRail)
+
+        val overrideTabletop = com.example.ui.AdaptiveWindowConfig.resolve(
+            windowSizeClass = compactSizeClass,
+            maxWidthDp = androidx.compose.ui.unit.Dp(411f),
+            maxHeightDp = androidx.compose.ui.unit.Dp(891f),
+            overrideMode = com.example.ui.AdaptiveLayoutOverride.FOLDABLE_TABLETOP
+        )
+        assertTrue(overrideTabletop.isOverridden)
+        assertEquals(com.example.ui.AdaptivePaneMode.TWO_PANE_TABLETOP, overrideTabletop.paneMode)
+
+        val overrideTablet = com.example.ui.AdaptiveWindowConfig.resolve(
+            windowSizeClass = compactSizeClass,
+            maxWidthDp = androidx.compose.ui.unit.Dp(411f),
+            maxHeightDp = androidx.compose.ui.unit.Dp(891f),
+            overrideMode = com.example.ui.AdaptiveLayoutOverride.EXPANDED_TABLET
+        )
+        assertTrue(overrideTablet.isOverridden)
+        assertEquals(com.example.ui.AdaptivePaneMode.TWO_PANE_HORIZONTAL, overrideTablet.paneMode)
+        assertTrue(overrideTablet.adaptiveLayout.useNavigationRail)
+
+        val overridePhone = com.example.ui.AdaptiveWindowConfig.resolve(
+            windowSizeClass = tabletSizeClass,
+            maxWidthDp = androidx.compose.ui.unit.Dp(1024f),
+            maxHeightDp = androidx.compose.ui.unit.Dp(768f),
+            overrideMode = com.example.ui.AdaptiveLayoutOverride.COMPACT_PHONE
+        )
+        assertTrue(overridePhone.isOverridden)
+        assertEquals(com.example.ui.AdaptivePaneMode.SINGLE_PANE, overridePhone.paneMode)
+        assertFalse(overridePhone.adaptiveLayout.useNavigationRail)
+    }
 }
 
 

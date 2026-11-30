@@ -165,26 +165,18 @@ val LocalSentinalAdaptiveLayout = staticCompositionLocalOf {
 }
 
 /**
- * Container-aware provider wrapping the root workspace in `BoxWithConstraints` so
- * foldables, tablets, multi-window mode, and large system font scales update reactively.
+ * Backwards-compatible wrapper delegating to [WindowSizeClassConfigProvider] so all screens
+ * receive full Material 3 WindowSizeClass, foldable Book/Tabletop posture, and font-scale config.
  */
 @Composable
 fun ProvideSentinalAdaptiveLayout(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val fontScale = LocalDensity.current.fontScale
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val adaptiveLayout = remember(maxWidth, fontScale) {
-            SentinalAdaptiveLayout.fromConstraints(
-                maxWidth = maxWidth,
-                fontScale = fontScale
-            )
-        }
-        CompositionLocalProvider(LocalSentinalAdaptiveLayout provides adaptiveLayout) {
-            content()
-        }
-    }
+    WindowSizeClassConfigProvider(
+        modifier = modifier,
+        content = content
+    )
 }
 
 /**

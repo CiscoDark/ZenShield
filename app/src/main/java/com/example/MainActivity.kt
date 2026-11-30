@@ -168,6 +168,9 @@ import com.example.core.FocusStateManager
 import com.example.core.InterceptEvent
 import com.example.core.InterceptType
 import com.example.services.GameDetectorService
+import com.example.ui.ActiveLayoutOverrideChip
+import com.example.ui.AdaptiveLayoutSwitcherCard
+import com.example.ui.AdaptiveMultiPaneContainer
 import com.example.ui.AppWhitelistBottomSheet
 import com.example.ui.AutoReplyCustomMessageBottomSheet
 import com.example.ui.CallBouncerEngineCard
@@ -182,15 +185,16 @@ import com.example.ui.GamingModeNonInteractiveOverlay
 import com.example.ui.GamingModePopupManager
 import com.example.ui.GamingModeWeeklyComparisonCard
 import com.example.ui.HomeScreenWidgetCard
+import com.example.ui.LocalAdaptiveWindowConfig
 import com.example.ui.LocalSentinalAdaptiveLayout
 import com.example.ui.NotificationPriorityRulesCard
-import com.example.ui.ProvideSentinalAdaptiveLayout
 import com.example.ui.QuickSettingsTilesCard
 import com.example.ui.RustCoreInspectorCard
 import com.example.ui.RustUsageStatisticsCard
 import com.example.ui.SentinalAdaptiveNavigationRail
 import com.example.ui.SleepScheduleCard
 import com.example.ui.WeeklyShieldStatsCard
+import com.example.ui.WindowSizeClassConfigProvider
 import com.example.ui.WorkScheduleCard
 import com.example.ui.expressiveBannerEnter
 import com.example.ui.expressiveBannerExit
@@ -371,12 +375,21 @@ fun ZenShieldDashboardScreen(
         label = "top_badge_corner"
     )
 
-    ProvideSentinalAdaptiveLayout(modifier = modifier.fillMaxSize()) {
-        val adaptive = LocalSentinalAdaptiveLayout.current
+    WindowSizeClassConfigProvider(modifier = modifier.fillMaxSize()) {
+        val windowConfig = LocalAdaptiveWindowConfig.current
+        val adaptive = windowConfig.adaptiveLayout
 
         Box(modifier = Modifier.fillMaxSize()) {
             Row(modifier = Modifier.fillMaxSize()) {
-                if (adaptive.useNavigationRail) {
+                AnimatedVisibility(
+                    visible = adaptive.useNavigationRail,
+                    enter = expandHorizontally(
+                        animationSpec = ExpressiveMotion.entranceTransitionSpring()
+                    ) + fadeIn(animationSpec = ExpressiveMotion.entranceTransitionSpring()),
+                    exit = shrinkHorizontally(
+                        animationSpec = ExpressiveMotion.entranceTransitionSpring()
+                    ) + fadeOut(animationSpec = ExpressiveMotion.entranceTransitionSpring())
+                ) {
                     SentinalAdaptiveNavigationRail(
                         selectedTabIndex = selectedTabIndex,
                         onTabSelected = { newIndex ->
@@ -446,6 +459,9 @@ fun ZenShieldDashboardScreen(
                                 }
                             },
                             actions = {
+                                ActiveLayoutOverrideChip(
+                                    modifier = Modifier.padding(end = 4.dp)
+                                )
                                 ExpressiveTactileIconButton(
                                     icon = Icons.Rounded.BarChart,
                                     contentDescription = "Open Focus Session History",
@@ -472,7 +488,11 @@ fun ZenShieldDashboardScreen(
                         )
                     },
                     bottomBar = {
-                        if (!adaptive.useNavigationRail) {
+                        AnimatedVisibility(
+                            visible = !adaptive.useNavigationRail,
+                            enter = expressiveBannerEnter(),
+                            exit = expressiveBannerExit()
+                        ) {
                             FloatingExpressivePillToolbar(
                                 selectedTabIndex = selectedTabIndex,
                                 onTabSelected = { newIndex ->
@@ -1215,138 +1235,12 @@ private fun ShieldCommandCenterTab(
         }
     }
 
-    if (adaptive.useTwoPaneLayout) {
-        // EXPANDED (Tablet / Landscape Foldable): Balanced two-pane Command Center
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.TopCenter
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = adaptive.maxReadableContentWidth)
-                    .padding(horizontal = adaptive.contentHorizontalPadding),
-                horizontalArrangement = Arrangement.spacedBy(20.dp)
-            ) {
-                // Primary Left Pane: Hero Control + Live Status Banners
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(0.46f)
-                        .fillMaxHeight(),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(adaptive.sectionSpacing)
-                ) {
-                    item(key = "expanded_hero_card") { heroSectionContent() }
-                    item(key = "expanded_status_banners") { statusBannersContent() }
-                }
-
-                // Secondary Right Pane: Focus Mode Matrix, Quick Controls, Schedules & Feeds
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(0.54f)
-                        .fillMaxHeight(),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(adaptive.sectionSpacing)
-                ) {
-                    item(key = "expanded_focus_matrix") { focusMatrixSectionContent() }
-                    item(key = "expanded_cinema_card") {
-                        CinemaModeDashboardCard(
-                            stateManager = stateManager,
-                            onOpenFullScreen = onOpenCinemaScreen,
-                            onCustomizeAutoReply = onOpenAutoReplySheet
-                        )
-                    }
-                    item(key = "expanded_quick_rules") {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Quick Guard Controls",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .clickable { onOpenRulesTab() }
-                                ) {
-                                    Text(
-                                        text = "All Rules →",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                                    )
-                                }
-                            }
-                            QuickRulesBentoGrid(state = state, stateManager = stateManager)
-                        }
-                    }
-                    item(key = "expanded_gaming_comparison") {
-                        GamingModeWeeklyComparisonCard(stateManager = stateManager)
-                    }
-                    item(key = "expanded_call_bouncer") {
-                        CallBouncerEngineCard(
-                            state = state,
-                            stateManager = stateManager,
-                            initiallyExpandedSubGuards = false
-                        )
-                    }
-                    item(key = "expanded_priority_rules") {
-                        NotificationPriorityRulesCard(state = state, stateManager = stateManager)
-                    }
-                    item(key = "expanded_work_sched") {
-                        WorkScheduleCard(state = state, stateManager = stateManager)
-                    }
-                    item(key = "expanded_sleep_sched") {
-                        SleepScheduleCard(state = state, stateManager = stateManager)
-                    }
-                    item(key = "expanded_qs_tiles") {
-                        QuickSettingsTilesCard(state = state, stateManager = stateManager)
-                    }
-                    item(key = "expanded_widget") {
-                        HomeScreenWidgetCard(state = state, stateManager = stateManager)
-                    }
-                    item(key = "expanded_hud") {
-                        LiveNotificationHudPreviewCard(
-                            state = state,
-                            activeProfile = activeProfile,
-                            liveCallsDeclined = weeklyCallsTotal,
-                            liveAlertsSilenced = weeklySilencedTotal,
-                            stateManager = stateManager
-                        )
-                    }
-                    item(key = "expanded_intercepts") {
-                        LiveInterceptsActivityFeedCard(state = state, stateManager = stateManager)
-                    }
-                }
-            }
-        }
-        return
-    }
-
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = adaptive.maxReadableContentWidth),
-            contentPadding = PaddingValues(
-                start = adaptive.contentHorizontalPadding,
-                top = 8.dp,
-                end = adaptive.contentHorizontalPadding,
-                bottom = 28.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(adaptive.sectionSpacing)
-        ) {
+    AdaptiveMultiPaneContainer(
+        primaryPaneTag = "shield_primary_pane",
+        supportingPaneTag = "shield_supporting_pane",
+        tabletopPrimaryLabel = "LIVE SHIELD",
+        tabletopSupportingLabel = "PROFILE DECK",
+        primaryPane = {
             // 1. Hero Status Header Card (with Live Animated Shield Emblem + Custom Duration Slider + Auto-Reply Toggle)
             item(key = "hero_status_header_section") {
                 heroSectionContent()
@@ -1360,7 +1254,8 @@ private fun ShieldCommandCenterTab(
                     }
                 }
             }
-
+        },
+        supportingPane = {
             // 3. Adaptive Bento Focus Profile Selector Grid + Animated Off Status Chip
             item(key = "focus_profile_bento_section") {
                 focusMatrixSectionContent()
@@ -1375,164 +1270,259 @@ private fun ShieldCommandCenterTab(
                 )
             }
 
-        // 3-gaming-comparison. Gaming Mode Time Comparison (This Week vs Last Week)
-        item(key = "gaming_weekly_comparison_section") {
-            GamingModeWeeklyComparisonCard(
-                stateManager = stateManager
-            )
-        }
-
-        // 3a. 2x2 Bento Quick-Toggle Grid for Instant Rule Control
-        item(key = "quick_rules_bento_section") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Quick Guard Controls",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onSurface
+            // 3-gaming-comparison. Gaming Mode Time Comparison (This Week vs Last Week)
+            item(key = "gaming_weekly_comparison_section") {
+                GamingModeWeeklyComparisonCard(
+                    stateManager = stateManager
                 )
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.clickable { onOpenRulesTab() }
+            }
+
+            // 3a. 2x2 Bento Quick-Toggle Grid for Instant Rule Control
+            item(key = "quick_rules_bento_section") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "All Rules →",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                        text = "Quick Guard Controls",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { onOpenRulesTab() }
+                    ) {
+                        Text(
+                            text = "All Rules →",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                        )
+                    }
                 }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            QuickRulesBentoGrid(
-                state = state,
-                stateManager = stateManager
-            )
-        }
-
-        // 3a-bouncer. Call Bouncer Engine & Repeat-Caller Cooldown Slider Card
-        item(key = "shield_call_bouncer_engine_section") {
-            CallBouncerEngineCard(
-                state = state,
-                stateManager = stateManager,
-                initiallyExpandedSubGuards = false
-            )
-        }
-
-        // 3a-priority. Notification Priority Categorizer & Global Focus Rules Engine
-        item(key = "notification_priority_rules_section") {
-            NotificationPriorityRulesCard(
-                state = state,
-                stateManager = stateManager
-            )
-        }
-
-        // 3b. Work Focus Mode & Automatic Work Hours Schedule Card
-        item(key = "work_schedule_card_section") {
-            WorkScheduleCard(
-                state = state,
-                stateManager = stateManager
-            )
-        }
-
-        // 3b-sleep. Scheduled Sleep Shield & Overnight Bedtime Schedule Card
-        item(key = "sleep_schedule_card_section") {
-            SleepScheduleCard(
-                state = state,
-                stateManager = stateManager
-            )
-        }
-
-        // 3b-qs-tiles. Custom Notification Shade Quick Settings Tiles (Gaming Mode & Sleep Mode)
-        item(key = "quick_settings_tiles_section") {
-            QuickSettingsTilesCard(
-                state = state,
-                stateManager = stateManager
-            )
-        }
-
-        // 3b-widget. Resizable 2x1 Material You Home Screen Widget Live Preview & Pin Action
-        item(key = "home_screen_widget_section") {
-            HomeScreenWidgetCard(
-                state = state,
-                stateManager = stateManager
-            )
-        }
-
-        // 3c. Live Notification Shade Controller & Gaming Pop-Up Preview Card
-        item(key = "live_hud_preview_section") {
-            LiveNotificationHudPreviewCard(
-                state = state,
-                activeProfile = activeProfile,
-                liveCallsDeclined = weeklyCallsTotal,
-                liveAlertsSilenced = weeklySilencedTotal,
-                stateManager = stateManager
-            )
-        }
-
-        // 3d. Live Blocked Activity Feed & One-Tap Shield Intercept Simulator
-        item(key = "live_intercepts_feed_section") {
-            LiveInterceptsActivityFeedCard(
-                state = state,
-                stateManager = stateManager
-            )
-        }
-
-        // 4. Compact Telemetry Snapshot Banner -> Jumps to Analytics Tab
-        item {
-            ElevatedCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onOpenAnalyticsTab() },
-                shape = RoundedCornerShape(28.dp),
-                colors = CardDefaults.elevatedCardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                Spacer(modifier = Modifier.height(10.dp))
+                QuickRulesBentoGrid(
+                    state = state,
+                    stateManager = stateManager
                 )
-            ) {
-                Column(
+            }
+
+            // 3a-bouncer. Call Bouncer Engine & Repeat-Caller Cooldown Slider Card
+            item(key = "shield_call_bouncer_engine_section") {
+                CallBouncerEngineCard(
+                    state = state,
+                    stateManager = stateManager,
+                    initiallyExpandedSubGuards = false
+                )
+            }
+
+            // 3a-priority. Notification Priority Categorizer & Global Focus Rules Engine
+            item(key = "notification_priority_rules_section") {
+                NotificationPriorityRulesCard(
+                    state = state,
+                    stateManager = stateManager
+                )
+            }
+
+            // 3b. Work Focus Mode & Automatic Work Hours Schedule Card
+            item(key = "work_schedule_card_section") {
+                WorkScheduleCard(
+                    state = state,
+                    stateManager = stateManager
+                )
+            }
+
+            // 3b-sleep. Scheduled Sleep Shield & Overnight Bedtime Schedule Card
+            item(key = "sleep_schedule_card_section") {
+                SleepScheduleCard(
+                    state = state,
+                    stateManager = stateManager
+                )
+            }
+
+            // 3b-qs-tiles. Custom Notification Shade Quick Settings Tiles (Gaming Mode & Sleep Mode)
+            item(key = "quick_settings_tiles_section") {
+                QuickSettingsTilesCard(
+                    state = state,
+                    stateManager = stateManager
+                )
+            }
+
+            // 3b-widget. Resizable 2x1 Material You Home Screen Widget Live Preview & Pin Action
+            item(key = "home_screen_widget_section") {
+                HomeScreenWidgetCard(
+                    state = state,
+                    stateManager = stateManager
+                )
+            }
+
+            // 3c. Live Notification Shade Controller & Gaming Pop-Up Preview Card
+            item(key = "live_hud_preview_section") {
+                LiveNotificationHudPreviewCard(
+                    state = state,
+                    activeProfile = activeProfile,
+                    liveCallsDeclined = weeklyCallsTotal,
+                    liveAlertsSilenced = weeklySilencedTotal,
+                    stateManager = stateManager
+                )
+            }
+
+            // 3d. Live Blocked Activity Feed & One-Tap Shield Intercept Simulator
+            item(key = "live_intercepts_feed_section") {
+                LiveInterceptsActivityFeedCard(
+                    state = state,
+                    stateManager = stateManager
+                )
+            }
+
+            // 4. Compact Telemetry Snapshot Banner -> Jumps to Analytics Tab
+            item(key = "shield_weekly_telemetry_pulse") {
+                ElevatedCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .clickable { onOpenAnalyticsTab() },
+                    shape = RoundedCornerShape(28.dp),
+                    colors = CardDefaults.elevatedCardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.BarChart,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                Column {
+                                    Text(
+                                        text = "Weekly Telemetry Pulse",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Auto-replies restricted strictly to declined calls",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                            ) {
+                                Text(
+                                    text = "Open Chart →",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            QuickStatPill(
+                                label = "7-Day Alerts Silenced",
+                                value = weeklySilencedTotal.toString(),
+                                accentColor = Color(0xFF38EF7D),
+                                icon = Icons.Rounded.NotificationsOff,
+                                modifier = Modifier.weight(1f)
+                            )
+                            QuickStatPill(
+                                label = "7-Day Calls Declined",
+                                value = weeklyCallsTotal.toString(),
+                                accentColor = Color(0xFF00D2FF),
+                                icon = Icons.Rounded.PhoneCallback,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 5. Active Protection Summary Card -> Jumps to Rules Tab
+            item(key = "shield_active_protection_summary") {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenRulesTab() },
+                    shape = RoundedCornerShape(26.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    )
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.size(40.dp)
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier.size(42.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Rounded.BarChart,
+                                        imageVector = Icons.Rounded.Tune,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
                             Column {
                                 Text(
-                                    text = "Weekly Telemetry Pulse",
+                                    text = "Call Bouncer & Game Auto-Lockdown",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Auto-replies restricted strictly to declined calls",
+                                    text = buildString {
+                                        append(if (state.autoReplyEnabled) "Call Auto-Reply ON" else "Call Auto-Reply OFF")
+                                        append(" • ")
+                                        append(if (state.autoGameDetectionEnabled) "Game Detector ON" else "Game Detector OFF")
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1540,113 +1530,21 @@ private fun ShieldCommandCenterTab(
                         }
                         Surface(
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh
                         ) {
                             Text(
-                                text = "Open Chart →",
+                                text = "Configure",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                             )
                         }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        QuickStatPill(
-                            label = "7-Day Alerts Silenced",
-                            value = weeklySilencedTotal.toString(),
-                            accentColor = Color(0xFF38EF7D),
-                            icon = Icons.Rounded.NotificationsOff,
-                            modifier = Modifier.weight(1f)
-                        )
-                        QuickStatPill(
-                            label = "7-Day Calls Declined",
-                            value = weeklyCallsTotal.toString(),
-                            accentColor = Color(0xFF00D2FF),
-                            icon = Icons.Rounded.PhoneCallback,
-                            modifier = Modifier.weight(1f)
-                        )
                     }
                 }
             }
         }
-
-        // 5. Active Protection Summary Card -> Jumps to Rules Tab
-        item {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onOpenRulesTab() },
-                shape = RoundedCornerShape(26.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
-                )
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier.size(42.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Tune,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        Column {
-                            Text(
-                                text = "Call Bouncer & Game Auto-Lockdown",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = buildString {
-                                    append(if (state.autoReplyEnabled) "Call Auto-Reply ON" else "Call Auto-Reply OFF")
-                                    append(" • ")
-                                    append(if (state.autoGameDetectionEnabled) "Game Detector ON" else "Game Detector OFF")
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh
-                    ) {
-                        Text(
-                            text = "Configure",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-            }
-        }
-        }
-    }
+    )
 }
 
 /**
@@ -2470,93 +2368,12 @@ private fun AnalyticsTelemetryTab(
         }
     }
 
-    if (adaptive.useTwoPaneLayout) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.TopCenter
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = adaptive.maxReadableContentWidth)
-                    .padding(horizontal = adaptive.contentHorizontalPadding),
-                horizontalArrangement = Arrangement.spacedBy(20.dp)
-            ) {
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(0.48f)
-                        .fillMaxHeight(),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(adaptive.sectionSpacing)
-                ) {
-                    item(key = "analytics_rust_usage_statistics") {
-                        RustUsageStatisticsCard(
-                            stateManager = stateManager,
-                            modifier = Modifier.expressiveEntrance(0)
-                        )
-                    }
-                    item(key = "analytics_focus_session_history") {
-                        FocusSessionHistoryDashboardCard(
-                            stateManager = stateManager,
-                            historyViewModel = historyViewModel,
-                            onOpenFullScreen = onOpenFullSessionHistory,
-                            modifier = Modifier.expressiveEntrance(1)
-                        )
-                    }
-                }
-
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(0.52f)
-                        .fillMaxHeight(),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(adaptive.sectionSpacing)
-                ) {
-                    item(key = "analytics_gaming_weekly_comparison") {
-                        GamingModeWeeklyComparisonCard(
-                            stateManager = stateManager,
-                            historyViewModel = historyViewModel,
-                            modifier = Modifier.expressiveEntrance(1)
-                        )
-                    }
-                    item(key = "analytics_weekly_shield") {
-                        WeeklyShieldStatsCard(
-                            stateManager = stateManager,
-                            historyViewModel = historyViewModel,
-                            modifier = Modifier.expressiveEntrance(2)
-                        )
-                    }
-                    item(key = "analytics_live_intercepts") {
-                        LiveInterceptsActivityFeedCard(
-                            state = state,
-                            stateManager = stateManager
-                        )
-                    }
-                    item(key = "analytics_policy_card") {
-                        policyCardContent()
-                    }
-                }
-            }
-        }
-        return
-    }
-
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = adaptive.maxReadableContentWidth),
-            contentPadding = PaddingValues(
-                start = adaptive.contentHorizontalPadding,
-                top = 8.dp,
-                end = adaptive.contentHorizontalPadding,
-                bottom = 28.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(adaptive.sectionSpacing)
-        ) {
+    AdaptiveMultiPaneContainer(
+        primaryPaneTag = "analytics_primary_pane",
+        supportingPaneTag = "analytics_supporting_pane",
+        tabletopPrimaryLabel = "RUST TELEMETRY",
+        tabletopSupportingLabel = "CHARTS & LOGS",
+        primaryPane = {
             // 0. Rust Core Usage Statistics (Active Focus Hours via JNI Bridge)
             item(key = "analytics_rust_usage_statistics") {
                 RustUsageStatisticsCard(
@@ -2574,26 +2391,28 @@ private fun AnalyticsTelemetryTab(
                     modifier = Modifier.expressiveEntrance(1)
                 )
             }
-
+        },
+        supportingPane = {
             // 0b. Gaming Mode Time Comparison Dashboard (This Week vs Last Week)
             item(key = "analytics_gaming_weekly_comparison") {
                 GamingModeWeeklyComparisonCard(
+                    stateManager = stateManager,
+                    historyViewModel = historyViewModel,
+                    modifier = Modifier.expressiveEntrance(1)
+                )
+            }
+
+            // 1. Primary Recharts-Style Weekly Telemetry Card
+            item(key = "analytics_weekly_shield") {
+                WeeklyShieldStatsCard(
                     stateManager = stateManager,
                     historyViewModel = historyViewModel,
                     modifier = Modifier.expressiveEntrance(2)
                 )
             }
 
-            // 1. Primary Recharts-Style Weekly Telemetry Card
-            item {
-                WeeklyShieldStatsCard(
-                    stateManager = stateManager,
-                    historyViewModel = historyViewModel
-                )
-            }
-
             // 2. Live Intercepts Activity Feed
-            item {
+            item(key = "analytics_live_intercepts") {
                 LiveInterceptsActivityFeedCard(
                     state = state,
                     stateManager = stateManager
@@ -2601,11 +2420,11 @@ private fun AnalyticsTelemetryTab(
             }
 
             // 3. Current Session Guard Policy Breakdown
-            item {
+            item(key = "analytics_policy_card") {
                 policyCardContent()
             }
         }
-    }
+    )
 }
 
 @Composable
@@ -2617,187 +2436,180 @@ private fun RulesAndBouncerTab(
     onOpenCinemaScreen: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val adaptive = LocalSentinalAdaptiveLayout.current
-
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 760.dp),
-            contentPadding = PaddingValues(
-                start = adaptive.contentHorizontalPadding,
-                top = 8.dp,
-                end = adaptive.contentHorizontalPadding,
-                bottom = 28.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(adaptive.sectionSpacing)
-        ) {
-        // 0. Cinema Mode Dashboard Card (2h, 2.5h presets & theater notification blocking toggle)
-        item(key = "rules_cinema_mode_card") {
-            CinemaModeDashboardCard(
-                stateManager = stateManager,
-                onOpenFullScreen = onOpenCinemaScreen,
-                onCustomizeAutoReply = onOpenAutoReplySheet
-            )
-        }
-
-        // 0b. Notification Categorizer & Global Priority Focus Rules Engine
-        item(key = "rules_notification_priority_card") {
-            NotificationPriorityRulesCard(
-                state = state,
-                stateManager = stateManager
-            )
-        }
-
-        // 1. Call Auto-Reply Customization Card
-        item {
-            VoipAutoReplyCustomizationCard(
-                state = state,
-                stateManager = stateManager,
-                onOpenCustomizeSheet = onOpenAutoReplySheet
-            )
-        }
-
-        // 1b. Work Focus Mode (Manual & Automatic Schedule)
-        item {
-            WorkScheduleCard(
-                state = state,
-                stateManager = stateManager
-            )
-        }
-
-        // 1c. Scheduled Sleep Shield (Manual & Automatic Overnight Bedtime Schedule)
-        item {
-            SleepScheduleCard(
-                state = state,
-                stateManager = stateManager
-            )
-        }
-
-        // 2. Real-Time Game Launch Detector & 15s Exit Grace Countdown
-        item {
-            GameDetectionCard(
-                state = state,
-                stateManager = stateManager,
-                onOpenAppPicker = onOpenGamePickerSheet
-            )
-        }
-
-        // 3. Call Bouncer Engine & Repeat-Caller Cooldown Slider Card
-        item(key = "rules_call_bouncer") {
-            CallBouncerEngineCard(
-                state = state,
-                stateManager = stateManager,
-                initiallyExpandedSubGuards = true
-            )
-        }
-
-        // 4. Gaming Mode Lockdown (Collapsible Detail Card)
-        item(key = "rules_gaming_lockdown") {
-            val activeGameRules = listOf(
-                state.autoGameDetectionEnabled,
-                state.autoDeclineVoipInGame,
-                state.strictGamingLockdownEnabled,
-                state.suppressHeadsUpBanners
-            ).count { it }
-            ExpandableConfigCard(
-                title = "Gaming Mode Lockdown",
-                subtitle = "Zero latency, zero popups, uninterrupted gaming",
-                icon = Icons.Rounded.SportsEsports,
-                initiallyExpanded = false,
-                badgeText = "$activeGameRules/4 ON"
-            ) {
-                ConfigSwitchRow(
-                    title = "Auto-Activate Game Mode DND on Game Launch",
-                    subtitle = "Automatically transitions to Gaming DND whenever any game launches, and exits Gaming Mode 15s after leaving the game",
-                    checked = state.autoGameDetectionEnabled,
-                    onCheckedChange = {
-                        ExpressiveHaptics.playSpringTap(context)
-                        stateManager.setAutoGameDetectionEnabled(it)
-                    },
-                    testTag = "switch_auto_activate_game_dnd"
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                ConfigSwitchRow(
-                    title = "Auto-Decline WhatsApp & VoIP Calls in Game",
-                    subtitle = "Immediately drops VoIP calls in background during gaming",
-                    checked = state.autoDeclineVoipInGame,
-                    onCheckedChange = {
-                        ExpressiveHaptics.playSpringTap(context)
-                        stateManager.setAutoDeclineVoipInGameEnabled(it)
-                    },
-                    testTag = "switch_gaming_voip"
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                ConfigSwitchRow(
-                    title = "Block Cellular Calls (Including Starred)",
-                    subtitle = "Overrides priority contacts so you are never kicked out of match",
-                    checked = state.strictGamingLockdownEnabled,
-                    onCheckedChange = {
-                        ExpressiveHaptics.playSpringTap(context)
-                        stateManager.setStrictGamingLockdownEnabled(it)
-                    },
-                    testTag = "switch_gaming_lockdown"
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                ConfigSwitchRow(
-                    title = "Suppress All Heads-Up Banners",
-                    subtitle = "Blocks intrusive overlay banners while gaming",
-                    checked = state.suppressHeadsUpBanners,
-                    onCheckedChange = {
-                        ExpressiveHaptics.playSpringTap(context)
-                        stateManager.setSuppressHeadsUpBannersEnabled(it)
-                    },
-                    testTag = "switch_gaming_heads_up"
+    AdaptiveMultiPaneContainer(
+        primaryPaneTag = "rules_primary_pane",
+        supportingPaneTag = "rules_supporting_pane",
+        tabletopPrimaryLabel = "PRIORITY & BOUNCER",
+        tabletopSupportingLabel = "SCHEDULES & LOCKDOWN",
+        primaryPane = {
+            // 0. Cinema Mode Dashboard Card (2h, 2.5h presets & theater notification blocking toggle)
+            item(key = "rules_cinema_mode_card") {
+                CinemaModeDashboardCard(
+                    stateManager = stateManager,
+                    onOpenFullScreen = onOpenCinemaScreen,
+                    onCustomizeAutoReply = onOpenAutoReplySheet,
+                    modifier = Modifier.expressiveEntrance(0)
                 )
             }
-        }
 
-        // 5. Smart Breakthrough & Emergency Scanner (Collapsible Detail Card)
-        item(key = "rules_smart_breakthrough") {
-            val activeAlertRules = listOf(
-                state.smartUrgentBreakthroughEnabled,
-                state.silenceNotifications
-            ).count { it }
-            ExpandableConfigCard(
-                title = "Smart Breakthrough & Emergency Scanner",
-                subtitle = "Scans critical OTPs, ride drivers, and emergency text alerts",
-                icon = Icons.Rounded.Notifications,
-                initiallyExpanded = false,
-                badgeText = "$activeAlertRules/2 ON"
-            ) {
-                ConfigSwitchRow(
-                    title = "OTP, Ride & 'URGENT' Keyword Breakthrough",
-                    subtitle = "Allows 2FA codes, delivery drivers, and emergency text alerts while keeping regular messages silent",
-                    checked = state.smartUrgentBreakthroughEnabled,
-                    onCheckedChange = {
-                        ExpressiveHaptics.playSpringTap(context)
-                        stateManager.setSmartUrgentBreakthroughEnabled(it)
-                    },
-                    testTag = "switch_smart_urgent"
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                ConfigSwitchRow(
-                    title = "Silence Regular Non-Urgent Notifications",
-                    subtitle = "Dismisses standard app banners and chat pings during active Focus while preserving your custom rule toggles across profile switches",
-                    checked = state.silenceNotifications,
-                    onCheckedChange = { checked ->
-                        ExpressiveHaptics.playSpringTap(context)
-                        stateManager.updateProfileSettings(
-                            state.allowStarredContactsOnly,
-                            state.blockRepeatedCallers,
-                            checked
-                        )
-                    },
-                    testTag = "switch_silence_regular_notifications"
+            // 0b. Notification Categorizer & Global Priority Focus Rules Engine
+            item(key = "rules_notification_priority_card") {
+                NotificationPriorityRulesCard(
+                    state = state,
+                    stateManager = stateManager,
+                    modifier = Modifier.expressiveEntrance(1)
                 )
             }
+
+            // 1. Call Auto-Reply Customization Card
+            item(key = "rules_voip_auto_reply") {
+                VoipAutoReplyCustomizationCard(
+                    state = state,
+                    stateManager = stateManager,
+                    onOpenCustomizeSheet = onOpenAutoReplySheet
+                )
+            }
+
+            // 3. Call Bouncer Engine & Repeat-Caller Cooldown Slider Card
+            item(key = "rules_call_bouncer") {
+                CallBouncerEngineCard(
+                    state = state,
+                    stateManager = stateManager,
+                    initiallyExpandedSubGuards = true
+                )
+            }
+        },
+        supportingPane = {
+            // 1b. Work Focus Mode (Manual & Automatic Schedule)
+            item(key = "rules_work_schedule") {
+                WorkScheduleCard(
+                    state = state,
+                    stateManager = stateManager,
+                    modifier = Modifier.expressiveEntrance(1)
+                )
+            }
+
+            // 1c. Scheduled Sleep Shield (Manual & Automatic Overnight Bedtime Schedule)
+            item(key = "rules_sleep_schedule") {
+                SleepScheduleCard(
+                    state = state,
+                    stateManager = stateManager,
+                    modifier = Modifier.expressiveEntrance(2)
+                )
+            }
+
+            // 2. Real-Time Game Launch Detector & 15s Exit Grace Countdown
+            item(key = "rules_game_detection") {
+                GameDetectionCard(
+                    state = state,
+                    stateManager = stateManager,
+                    onOpenAppPicker = onOpenGamePickerSheet
+                )
+            }
+
+            // 4. Gaming Mode Lockdown (Collapsible Detail Card)
+            item(key = "rules_gaming_lockdown") {
+                val activeGameRules = listOf(
+                    state.autoGameDetectionEnabled,
+                    state.autoDeclineVoipInGame,
+                    state.strictGamingLockdownEnabled,
+                    state.suppressHeadsUpBanners
+                ).count { it }
+                ExpandableConfigCard(
+                    title = "Gaming Mode Lockdown",
+                    subtitle = "Zero latency, zero popups, uninterrupted gaming",
+                    icon = Icons.Rounded.SportsEsports,
+                    initiallyExpanded = false,
+                    badgeText = "$activeGameRules/4 ON"
+                ) {
+                    ConfigSwitchRow(
+                        title = "Auto-Activate Game Mode DND on Game Launch",
+                        subtitle = "Automatically transitions to Gaming DND whenever any game launches, and exits Gaming Mode 15s after leaving the game",
+                        checked = state.autoGameDetectionEnabled,
+                        onCheckedChange = {
+                            ExpressiveHaptics.playSpringTap(context)
+                            stateManager.setAutoGameDetectionEnabled(it)
+                        },
+                        testTag = "switch_auto_activate_game_dnd"
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    ConfigSwitchRow(
+                        title = "Auto-Decline WhatsApp & VoIP Calls in Game",
+                        subtitle = "Immediately drops VoIP calls in background during gaming",
+                        checked = state.autoDeclineVoipInGame,
+                        onCheckedChange = {
+                            ExpressiveHaptics.playSpringTap(context)
+                            stateManager.setAutoDeclineVoipInGameEnabled(it)
+                        },
+                        testTag = "switch_gaming_voip"
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    ConfigSwitchRow(
+                        title = "Block Cellular Calls (Including Starred)",
+                        subtitle = "Overrides priority contacts so you are never kicked out of match",
+                        checked = state.strictGamingLockdownEnabled,
+                        onCheckedChange = {
+                            ExpressiveHaptics.playSpringTap(context)
+                            stateManager.setStrictGamingLockdownEnabled(it)
+                        },
+                        testTag = "switch_gaming_lockdown"
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    ConfigSwitchRow(
+                        title = "Suppress All Heads-Up Banners",
+                        subtitle = "Blocks intrusive overlay banners while gaming",
+                        checked = state.suppressHeadsUpBanners,
+                        onCheckedChange = {
+                            ExpressiveHaptics.playSpringTap(context)
+                            stateManager.setSuppressHeadsUpBannersEnabled(it)
+                        },
+                        testTag = "switch_gaming_heads_up"
+                    )
+                }
+            }
+
+            // 5. Smart Breakthrough & Emergency Scanner (Collapsible Detail Card)
+            item(key = "rules_smart_breakthrough") {
+                val activeAlertRules = listOf(
+                    state.smartUrgentBreakthroughEnabled,
+                    state.silenceNotifications
+                ).count { it }
+                ExpandableConfigCard(
+                    title = "Smart Breakthrough & Emergency Scanner",
+                    subtitle = "Scans critical OTPs, ride drivers, and emergency text alerts",
+                    icon = Icons.Rounded.Notifications,
+                    initiallyExpanded = false,
+                    badgeText = "$activeAlertRules/2 ON"
+                ) {
+                    ConfigSwitchRow(
+                        title = "OTP, Ride & 'URGENT' Keyword Breakthrough",
+                        subtitle = "Allows 2FA codes, delivery drivers, and emergency text alerts while keeping regular messages silent",
+                        checked = state.smartUrgentBreakthroughEnabled,
+                        onCheckedChange = {
+                            ExpressiveHaptics.playSpringTap(context)
+                            stateManager.setSmartUrgentBreakthroughEnabled(it)
+                        },
+                        testTag = "switch_smart_urgent"
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    ConfigSwitchRow(
+                        title = "Silence Regular Non-Urgent Notifications",
+                        subtitle = "Dismisses standard app banners and chat pings during active Focus while preserving your custom rule toggles across profile switches",
+                        checked = state.silenceNotifications,
+                        onCheckedChange = { checked ->
+                            ExpressiveHaptics.playSpringTap(context)
+                            stateManager.updateProfileSettings(
+                                state.allowStarredContactsOnly,
+                                state.blockRepeatedCallers,
+                                checked
+                            )
+                        },
+                        testTag = "switch_silence_regular_notifications"
+                    )
+                }
+            }
         }
-        }
-    }
+    )
 }
 
 @Composable
@@ -2814,193 +2626,192 @@ private fun SystemAndThemeTab(
     onRequestRuntimePermissions: () -> Unit
 ) {
     val context = LocalContext.current
-    val adaptive = LocalSentinalAdaptiveLayout.current
     val allPermissionsVerified = grantedPermissionsCount >= 6
 
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 760.dp),
-            contentPadding = PaddingValues(
-                start = adaptive.contentHorizontalPadding,
-                top = 8.dp,
-                end = adaptive.contentHorizontalPadding,
-                bottom = 28.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(adaptive.sectionSpacing)
-        ) {
-        // 1. Unified System Permissions Hub Card (All 6 Permissions Piled in One Place in Settings)
-        item {
-            ExpandableConfigCard(
-                title = "System Permissions Hub ($grantedPermissionsCount/6)",
-                subtitle = if (allPermissionsVerified) {
-                    "All 6 system permissions verified • Tap to review"
-                } else {
-                    "All required Android permissions consolidated in one place"
-                },
-                icon = Icons.Rounded.Security,
-                initiallyExpanded = true,
-                badgeText = if (allPermissionsVerified) "6/6 VERIFIED" else "$grantedPermissionsCount/6 ACTIVE"
-            ) {
-                PermissionStatusRow(
-                    title = "Display Over Other Apps",
-                    description = "Required to display the floating 5-second Gaming Mode confirmation pop-up over games",
-                    isGranted = hasOverlayPermission,
-                    actionLabel = "Grant",
-                    onAction = {
-                        ExpressiveHaptics.playSpringTap(context)
-                        com.example.ui.GamingModePopupManager.requestOverlayPermission(context)
-                    }
+    AdaptiveMultiPaneContainer(
+        primaryPaneTag = "system_primary_pane",
+        supportingPaneTag = "system_supporting_pane",
+        tabletopPrimaryLabel = "LAYOUT & PERMISSIONS",
+        tabletopSupportingLabel = "THEME & RUST CORE",
+        primaryPane = {
+            // 0. Live WindowSizeClass & Foldable Posture Switcher Studio
+            item(key = "system_adaptive_layout_switcher") {
+                AdaptiveLayoutSwitcherCard(
+                    modifier = Modifier.expressiveEntrance(0)
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                PermissionStatusRow(
-                    title = "Usage Stats Access",
-                    description = "Required to detect real-time game launches and trigger Gaming Mode",
-                    isGranted = hasUsageStatsAccess,
-                    actionLabel = "Grant",
-                    onAction = {
-                        ExpressiveHaptics.playSpringTap(context)
-                        runCatching {
-                            context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
-                                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                            })
+            }
+
+            // 1. Unified System Permissions Hub Card (All 6 Permissions Piled in One Place in Settings)
+            item(key = "system_permissions_hub") {
+                ExpandableConfigCard(
+                    title = "System Permissions Hub ($grantedPermissionsCount/6)",
+                    subtitle = if (allPermissionsVerified) {
+                        "All 6 system permissions verified • Tap to review"
+                    } else {
+                        "All required Android permissions consolidated in one place"
+                    },
+                    icon = Icons.Rounded.Security,
+                    initiallyExpanded = true,
+                    badgeText = if (allPermissionsVerified) "6/6 VERIFIED" else "$grantedPermissionsCount/6 ACTIVE",
+                    modifier = Modifier.expressiveEntrance(1)
+                ) {
+                    PermissionStatusRow(
+                        title = "Display Over Other Apps",
+                        description = "Required to display the floating 5-second Gaming Mode confirmation pop-up over games",
+                        isGranted = hasOverlayPermission,
+                        actionLabel = "Grant",
+                        onAction = {
+                            ExpressiveHaptics.playSpringTap(context)
+                            com.example.ui.GamingModePopupManager.requestOverlayPermission(context)
                         }
-                    }
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                PermissionStatusRow(
-                    title = "Notification Listener Access",
-                    description = "Required to silence alerts, detect declined calls, and send call auto-replies",
-                    isGranted = hasNotificationListener,
-                    actionLabel = "Enable",
-                    onAction = {
-                        ExpressiveHaptics.playSpringTap(context)
-                        runCatching {
-                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                        }
-                    }
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                PermissionStatusRow(
-                    title = "DND Interruption Policy",
-                    description = "Allows syncing Android interruption filter with focus profiles",
-                    isGranted = hasDndAccess,
-                    actionLabel = "Grant",
-                    onAction = {
-                        ExpressiveHaptics.playSpringTap(context)
-                        runCatching {
-                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
-                        }
-                    }
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                PermissionStatusRow(
-                    title = "Runtime Permissions",
-                    description = "Starred contacts lookup, cellular call termination, and push notifications",
-                    isGranted = hasRuntimePermissions,
-                    actionLabel = "Grant",
-                    onAction = onRequestRuntimePermissions
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                PermissionStatusRow(
-                    title = "Battery Optimization Exemption",
-                    description = "Prevents OEM battery killers from terminating call and notification guards",
-                    isGranted = hasBatteryExemption,
-                    actionLabel = "Exempt",
-                    onAction = {
-                        ExpressiveHaptics.playSpringTap(context)
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    PermissionStatusRow(
+                        title = "Usage Stats Access",
+                        description = "Required to detect real-time game launches and trigger Gaming Mode",
+                        isGranted = hasUsageStatsAccess,
+                        actionLabel = "Grant",
+                        onAction = {
+                            ExpressiveHaptics.playSpringTap(context)
                             runCatching {
-                                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                                    data = Uri.parse("package:${context.packageName}")
-                                }
-                                context.startActivity(intent)
-                            }.onFailure {
+                                context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                })
+                            }
+                        }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    PermissionStatusRow(
+                        title = "Notification Listener Access",
+                        description = "Required to silence alerts, detect declined calls, and send call auto-replies",
+                        isGranted = hasNotificationListener,
+                        actionLabel = "Enable",
+                        onAction = {
+                            ExpressiveHaptics.playSpringTap(context)
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                            }
+                        }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    PermissionStatusRow(
+                        title = "DND Interruption Policy",
+                        description = "Allows syncing Android interruption filter with focus profiles",
+                        isGranted = hasDndAccess,
+                        actionLabel = "Grant",
+                        onAction = {
+                            ExpressiveHaptics.playSpringTap(context)
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                            }
+                        }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    PermissionStatusRow(
+                        title = "Runtime Permissions",
+                        description = "Starred contacts lookup, cellular call termination, and push notifications",
+                        isGranted = hasRuntimePermissions,
+                        actionLabel = "Grant",
+                        onAction = onRequestRuntimePermissions
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    PermissionStatusRow(
+                        title = "Battery Optimization Exemption",
+                        description = "Prevents OEM battery killers from terminating call and notification guards",
+                        isGranted = hasBatteryExemption,
+                        actionLabel = "Exempt",
+                        onAction = {
+                            ExpressiveHaptics.playSpringTap(context)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                                 runCatching {
-                                    context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                        data = Uri.parse("package:${context.packageName}")
+                                    }
+                                    context.startActivity(intent)
+                                }.onFailure {
+                                    runCatching {
+                                        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                    }
                                 }
                             }
                         }
-                    }
+                    )
+                }
+            }
+        },
+        supportingPane = {
+            // 2. Material You Theme Studio
+            item(key = "system_material_you_theme") {
+                ExpandableConfigCard(
+                    title = "Appearance & Material You Theme",
+                    subtitle = "Dynamic color palette, profile tints, and pure black",
+                    icon = Icons.Rounded.Palette,
+                    initiallyExpanded = true,
+                    modifier = Modifier.expressiveEntrance(1)
+                ) {
+                    ConfigSwitchRow(
+                        title = "Use Material You Dynamic Wallpaper Colors",
+                        subtitle = "Extracts colors directly from your Android 12+ wallpaper palette",
+                        checked = state.themePreferences.followSystemWallpaper,
+                        onCheckedChange = { checked ->
+                            ExpressiveHaptics.playSpringTap(context)
+                            stateManager.updateThemePreferences(state.themePreferences.copy(followSystemWallpaper = checked))
+                        },
+                        testTag = "switch_theme_dynamic"
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    ConfigSwitchRow(
+                        title = "Profile-Tinted Dynamic Accents",
+                        subtitle = "Shifts primary accent color to match active Focus mode",
+                        checked = state.themePreferences.profileTintedAccent,
+                        onCheckedChange = { checked ->
+                            ExpressiveHaptics.playSpringTap(context)
+                            stateManager.updateThemePreferences(state.themePreferences.copy(profileTintedAccent = checked))
+                        },
+                        testTag = "switch_theme_profile_tint"
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    ConfigSwitchRow(
+                        title = "AMOLED Pure Black Mode",
+                        subtitle = "Pure black backgrounds for maximum battery savings on OLED",
+                        checked = state.themePreferences.amoledPureBlack,
+                        onCheckedChange = { checked ->
+                            ExpressiveHaptics.playSpringTap(context)
+                            stateManager.updateThemePreferences(state.themePreferences.copy(amoledPureBlack = checked))
+                        },
+                        testTag = "switch_theme_amoled"
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    ConfigSwitchRow(
+                        title = "Minimalist OLED Focus Lock Screen",
+                        subtitle = "Applies custom pitch-black vector artwork per active profile (DND, GAME, WORK, SLEEP) & restores default wallpaper when OFF",
+                        checked = state.dimLockScreenEnabled,
+                        onCheckedChange = {
+                            ExpressiveHaptics.playSpringTap(context)
+                            stateManager.setDimLockScreenEnabled(it)
+                        },
+                        testTag = "switch_dim_lock_screen"
+                    )
+                }
+            }
+
+            // 3. Notification Shade Quick Settings Tiles Manager
+            item(key = "system_qs_tiles") {
+                QuickSettingsTilesCard(
+                    state = state,
+                    stateManager = stateManager
+                )
+            }
+
+            // 4. Rust Core Engine & Deterministic State Machine Inspector
+            item(key = "system_rust_core_inspector") {
+                RustCoreInspectorCard(
+                    state = state,
+                    stateManager = stateManager
                 )
             }
         }
-
-        // 2. Material You Theme Studio
-        item {
-            ExpandableConfigCard(
-                title = "Appearance & Material You Theme",
-                subtitle = "Dynamic color palette, profile tints, and pure black",
-                icon = Icons.Rounded.Palette,
-                initiallyExpanded = true
-            ) {
-                ConfigSwitchRow(
-                    title = "Use Material You Dynamic Wallpaper Colors",
-                    subtitle = "Extracts colors directly from your Android 12+ wallpaper palette",
-                    checked = state.themePreferences.followSystemWallpaper,
-                    onCheckedChange = { checked ->
-                        ExpressiveHaptics.playSpringTap(context)
-                        stateManager.updateThemePreferences(state.themePreferences.copy(followSystemWallpaper = checked))
-                    },
-                    testTag = "switch_theme_dynamic"
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                ConfigSwitchRow(
-                    title = "Profile-Tinted Dynamic Accents",
-                    subtitle = "Shifts primary accent color to match active Focus mode",
-                    checked = state.themePreferences.profileTintedAccent,
-                    onCheckedChange = { checked ->
-                        ExpressiveHaptics.playSpringTap(context)
-                        stateManager.updateThemePreferences(state.themePreferences.copy(profileTintedAccent = checked))
-                    },
-                    testTag = "switch_theme_profile_tint"
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                ConfigSwitchRow(
-                    title = "AMOLED Pure Black Mode",
-                    subtitle = "Pure black backgrounds for maximum battery savings on OLED",
-                    checked = state.themePreferences.amoledPureBlack,
-                    onCheckedChange = { checked ->
-                        ExpressiveHaptics.playSpringTap(context)
-                        stateManager.updateThemePreferences(state.themePreferences.copy(amoledPureBlack = checked))
-                    },
-                    testTag = "switch_theme_amoled"
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                ConfigSwitchRow(
-                    title = "Minimalist OLED Focus Lock Screen",
-                    subtitle = "Applies custom pitch-black vector artwork per active profile (DND, GAME, WORK, SLEEP) & restores default wallpaper when OFF",
-                    checked = state.dimLockScreenEnabled,
-                    onCheckedChange = {
-                        ExpressiveHaptics.playSpringTap(context)
-                        stateManager.setDimLockScreenEnabled(it)
-                    },
-                    testTag = "switch_dim_lock_screen"
-                )
-            }
-        }
-
-        // 3. Notification Shade Quick Settings Tiles Manager
-        item {
-            QuickSettingsTilesCard(
-                state = state,
-                stateManager = stateManager
-            )
-        }
-
-        // 4. Rust Core Engine & Deterministic State Machine Inspector
-        item(key = "system_rust_core_inspector") {
-            RustCoreInspectorCard(
-                state = state,
-                stateManager = stateManager
-            )
-        }
-        }
-    }
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
