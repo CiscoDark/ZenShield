@@ -248,7 +248,9 @@ data class FocusSessionState(
     val isBatterySimulationOverride: Boolean = false,
     val autoSummarizeMissedOnSessionEnd: Boolean = true,
     val userGeminiApiKey: String = "",
-    val selectedGeminiModelPreset: GeminiModelPreset = GeminiModelPreset.GEMINI_2_5_FLASH
+    val selectedGeminiModelPreset: GeminiModelPreset = GeminiModelPreset.GEMINI_2_5_FLASH,
+    val hasCompletedOnboarding: Boolean = false,
+    val preferredFocusProfile: FocusProfile = FocusProfile.DO_NOT_DISTURB
 ) {
     val hasUserGeminiApiKey: Boolean
         get() = userGeminiApiKey.isNotBlank()
@@ -582,6 +584,10 @@ class FocusStateManager private constructor(context: Context) {
         val savedGeminiModel = GeminiModelPreset.fromModelIdOrName(
             prefs.getString(KEY_SELECTED_GEMINI_MODEL, GeminiModelPreset.GEMINI_2_5_FLASH.name)
         )
+        val onboardingCompleted = prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false)
+        val preferredProfile = FocusProfile.fromId(
+            prefs.getString(KEY_PREFERRED_FOCUS_PROFILE, FocusProfile.DO_NOT_DISTURB.id)
+        ).let { if (it == FocusProfile.OFF) FocusProfile.DO_NOT_DISTURB else it }
         val priorityRules = mutableMapOf<NotificationPriorityLevel, GlobalFocusRuleAction>()
         for (level in NotificationPriorityLevel.values()) {
             val defaultAction = FocusSessionState.DEFAULT_PRIORITY_LEVEL_RULES[level] ?: GlobalFocusRuleAction.MUTE_SILENT
@@ -672,7 +678,9 @@ class FocusStateManager private constructor(context: Context) {
                 autoBatterySaverEnabled = autoBatterySaver,
                 autoSummarizeMissedOnSessionEnd = autoSummarizeMissed,
                 userGeminiApiKey = savedGeminiApiKey,
-                selectedGeminiModelPreset = savedGeminiModel
+                selectedGeminiModelPreset = savedGeminiModel,
+                hasCompletedOnboarding = onboardingCompleted,
+                preferredFocusProfile = preferredProfile
             )
         }
 
@@ -736,7 +744,9 @@ class FocusStateManager private constructor(context: Context) {
             autoBatterySaverEnabled = autoBatterySaver,
             autoSummarizeMissedOnSessionEnd = autoSummarizeMissed,
             userGeminiApiKey = savedGeminiApiKey,
-            selectedGeminiModelPreset = savedGeminiModel
+            selectedGeminiModelPreset = savedGeminiModel,
+            hasCompletedOnboarding = onboardingCompleted,
+            preferredFocusProfile = preferredProfile
         )
     }
 
@@ -3809,6 +3819,39 @@ class FocusStateManager private constructor(context: Context) {
         }
     }
 
+    /**
+     * Persists the user's preferred default focus profile chosen in the First-Launch Setup Wizard
+     * (or settings) so one-tap activation engages their favorite mode.
+     */
+    fun setPreferredFocusProfile(profile: FocusProfile) {
+        val target = if (profile == FocusProfile.OFF) FocusProfile.DO_NOT_DISTURB else profile
+        prefs.edit().putString(KEY_PREFERRED_FOCUS_PROFILE, target.id).commit()
+        _state.value = _state.value.copy(preferredFocusProfile = target)
+    }
+
+    /**
+     * Marks the first-launch onboarding tutorial as completed and optionally activates the user's
+     * chosen preferred focus profile with their currently selected timer duration.
+     */
+    fun completeOnboarding(activatePreferredProfile: Boolean = false) {
+        prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETED, true).commit()
+        _state.value = _state.value.copy(hasCompletedOnboarding = true)
+        if (activatePreferredProfile) {
+            val preferred = _state.value.preferredFocusProfile.let {
+                if (it == FocusProfile.OFF) FocusProfile.DO_NOT_DISTURB else it
+            }
+            setProfile(preferred, _state.value.durationOption)
+        }
+    }
+
+    /**
+     * Resets the onboarding completion flag so the first-launch setup guide can be replayed cleanly.
+     */
+    fun resetOnboardingForReplay() {
+        prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETED, false).commit()
+        _state.value = _state.value.copy(hasCompletedOnboarding = false)
+    }
+
     companion object {
         fun getActiveProfile(context: Context): FocusProfile {
             return getInstance(context).getActiveProfile()
@@ -3909,6 +3952,8 @@ class FocusStateManager private constructor(context: Context) {
         private const val KEY_AUTO_SUMMARIZE_MISSED = "key_auto_summarize_missed_on_end"
         private const val KEY_USER_GEMINI_API_KEY = "key_user_gemini_api_key"
         private const val KEY_SELECTED_GEMINI_MODEL = "key_selected_gemini_model"
+        private const val KEY_ONBOARDING_COMPLETED = "key_onboarding_completed"
+        private const val KEY_PREFERRED_FOCUS_PROFILE = "key_preferred_focus_profile"
         private const val REQUEST_CODE_EXPIRATION_ALARM = 9401
         private const val REQUEST_CODE_WORK_SCHEDULE_ALARM = 9402
         private const val REQUEST_CODE_SLEEP_SCHEDULE_ALARM = 9403

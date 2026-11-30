@@ -876,6 +876,29 @@ class ExampleUnitTest {
         assertEquals(com.example.ui.AdaptivePaneMode.SINGLE_PANE, overridePhone.paneMode)
         assertFalse(overridePhone.adaptiveLayout.useNavigationRail)
     }
+
+    @Test
+    fun firstLaunchSetupWizard_stepsAndDefaultsAreValid() {
+        val defaultState = com.example.core.FocusSessionState()
+        assertFalse(defaultState.hasCompletedOnboarding)
+        assertEquals(FocusProfile.DO_NOT_DISTURB, defaultState.preferredFocusProfile)
+
+        val steps = com.example.ui.OnboardingStep.entries
+        assertEquals(4, steps.size)
+        assertEquals(com.example.ui.OnboardingStep.WELCOME, steps[0])
+        assertEquals(com.example.ui.OnboardingStep.SHIELD_PREVIEW, steps[1])
+        assertEquals(com.example.ui.OnboardingStep.PROFILE_AND_TIMER, steps[2])
+        assertEquals(com.example.ui.OnboardingStep.PERMISSIONS, steps[3])
+
+        steps.forEachIndexed { idx, step ->
+            assertEquals(idx + 1, step.stepNumber)
+            assertTrue(step.title.isNotBlank())
+            assertTrue(step.subtitle.isNotBlank())
+            assertTrue(step.primaryActionLabel.isNotBlank())
+            assertTrue(step.heroDrawableRes != 0)
+        }
+    }
 }
+
 
 

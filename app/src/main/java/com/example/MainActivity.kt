@@ -173,6 +173,8 @@ import com.example.ui.AdaptiveLayoutSwitcherCard
 import com.example.ui.AdaptiveMultiPaneContainer
 import com.example.ui.AppWhitelistBottomSheet
 import com.example.ui.AutoReplyCustomMessageBottomSheet
+import com.example.ui.FirstLaunchSetupWizard
+import com.example.ui.SystemSetupGuideReplayCard
 import com.example.ui.CallBouncerEngineCard
 import com.example.ui.CinemaModeDashboardCard
 import com.example.ui.CinemaModeScreen
@@ -305,9 +307,16 @@ fun ZenShieldDashboardScreen(
     var showAutoReplySheet by remember { mutableStateOf(false) }
     var showCinemaFullScreen by rememberSaveable { mutableStateOf(false) }
     var showSessionHistoryFullScreen by rememberSaveable { mutableStateOf(false) }
+    var showOnboardingReplay by rememberSaveable { mutableStateOf(false) }
+    val showOnboardingWizard = !state.hasCompletedOnboarding || showOnboardingReplay
 
     // Return to Shield Command Center when pressing Back from secondary tabs
-    BackHandler(enabled = selectedTabIndex != 0 && !showCinemaFullScreen && !showSessionHistoryFullScreen) {
+    BackHandler(
+        enabled = selectedTabIndex != 0 &&
+            !showCinemaFullScreen &&
+            !showSessionHistoryFullScreen &&
+            !showOnboardingWizard
+    ) {
         ExpressiveHaptics.playSpringTap(context)
         selectedTabIndex = 0
     }
@@ -345,6 +354,21 @@ fun ZenShieldDashboardScreen(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) {
         hasRuntimePermissions = checkRuntimePermissions(context)
+    }
+
+    val requestRuntimePermissions: () -> Unit = {
+        ExpressiveHaptics.playSpringTap(context)
+        val perms = mutableListOf(
+            Manifest.permission.READ_CONTACTS,
+            Manifest.permission.READ_PHONE_STATE
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            perms.add(Manifest.permission.ANSWER_PHONE_CALLS)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            perms.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        permissionsLauncher.launch(perms.toTypedArray())
     }
 
     val grantedPermissionsCount = listOf(
@@ -609,19 +633,9 @@ fun ZenShieldDashboardScreen(
                             hasUsageStatsAccess = hasUsageStatsAccess,
                             hasOverlayPermission = hasOverlayPermission,
                             grantedPermissionsCount = grantedPermissionsCount,
-                            onRequestRuntimePermissions = {
-                                ExpressiveHaptics.playSpringTap(context)
-                                val perms = mutableListOf(
-                                    Manifest.permission.READ_CONTACTS,
-                                    Manifest.permission.READ_PHONE_STATE
-                                )
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                    perms.add(Manifest.permission.ANSWER_PHONE_CALLS)
-                                }
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    perms.add(Manifest.permission.POST_NOTIFICATIONS)
-                                }
-                                permissionsLauncher.launch(perms.toTypedArray())
+                            onRequestRuntimePermissions = requestRuntimePermissions,
+                            onReplayOnboarding = {
+                                showOnboardingReplay = true
                             }
                         )
                     }
@@ -676,6 +690,35 @@ fun ZenShieldDashboardScreen(
                         onBack = { showSessionHistoryFullScreen = false }
                     )
                 }
+            }
+
+            AnimatedVisibility(
+                visible = showOnboardingWizard,
+                enter = expressiveOverlayEnter(),
+                exit = expressiveOverlayExit(),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                FirstLaunchSetupWizard(
+                    state = state,
+                    stateManager = stateManager,
+                    hasNotificationListener = hasNotificationListener,
+                    hasDndAccess = hasDndAccess,
+                    hasRuntimePermissions = hasRuntimePermissions,
+                    hasBatteryExemption = hasBatteryExemption,
+                    hasUsageStatsAccess = hasUsageStatsAccess,
+                    hasOverlayPermission = hasOverlayPermission,
+                    grantedPermissionsCount = grantedPermissionsCount,
+                    onRequestRuntimePermissions = requestRuntimePermissions,
+                    onFinish = { activatePreferred ->
+                        stateManager.completeOnboarding(activatePreferredProfile = activatePreferred)
+                        showOnboardingReplay = false
+                    },
+                    onSkip = {
+                        stateManager.completeOnboarding(activatePreferredProfile = false)
+                        showOnboardingReplay = false
+                    },
+                    isReplay = state.hasCompletedOnboarding && showOnboardingReplay
+                )
             }
         }
     }
@@ -1074,7 +1117,9 @@ private fun ShieldCommandCenterTab(
             onToggleFocus = {
                 stateManager.resetSessionCaches()
                 if (activeProfile == FocusProfile.OFF) {
-                    stateManager.setProfile(FocusProfile.DO_NOT_DISTURB, state.durationOption)
+                    val targetProfile = state.preferredFocusProfile.takeIf { it != FocusProfile.OFF }
+                        ?: FocusProfile.DO_NOT_DISTURB
+                    stateManager.setProfile(targetProfile, state.durationOption)
                 } else {
                     stateManager.setProfile(FocusProfile.OFF)
                 }
@@ -2623,7 +2668,8 @@ private fun SystemAndThemeTab(
     hasUsageStatsAccess: Boolean,
     hasOverlayPermission: Boolean,
     grantedPermissionsCount: Int,
-    onRequestRuntimePermissions: () -> Unit
+    onRequestRuntimePermissions: () -> Unit,
+    onReplayOnboarding: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val allPermissionsVerified = grantedPermissionsCount >= 6
@@ -2634,10 +2680,22 @@ private fun SystemAndThemeTab(
         tabletopPrimaryLabel = "LAYOUT & PERMISSIONS",
         tabletopSupportingLabel = "THEME & RUST CORE",
         primaryPane = {
-            // 0. Live WindowSizeClass & Foldable Posture Switcher Studio
+            // 0. First-Launch Tutorial & Setup Guide Replay Card
+            item(key = "system_setup_guide_replay") {
+                SystemSetupGuideReplayCard(
+                    hasCompletedOnboarding = state.hasCompletedOnboarding,
+                    preferredProfile = state.preferredFocusProfile.takeIf { it != FocusProfile.OFF }
+                        ?: FocusProfile.DO_NOT_DISTURB,
+                    grantedPermissionsCount = grantedPermissionsCount,
+                    onReplayTutorial = onReplayOnboarding,
+                    modifier = Modifier.expressiveEntrance(0)
+                )
+            }
+
+            // 1. Live WindowSizeClass & Foldable Posture Switcher Studio
             item(key = "system_adaptive_layout_switcher") {
                 AdaptiveLayoutSwitcherCard(
-                    modifier = Modifier.expressiveEntrance(0)
+                    modifier = Modifier.expressiveEntrance(1)
                 )
             }
 

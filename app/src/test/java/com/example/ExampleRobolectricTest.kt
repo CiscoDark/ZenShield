@@ -1249,6 +1249,44 @@ class ExampleRobolectricTest {
 
         stateManager.setProfile(FocusProfile.OFF)
     }
+
+    @Test
+    fun `first launch onboarding persists completion, preferred focus profile, immediate activation, and replay reset`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val stateManager = FocusStateManager.getInstance(context)
+
+        stateManager.setProfile(FocusProfile.OFF)
+        stateManager.resetOnboardingForReplay()
+        assertFalse(stateManager.state.value.hasCompletedOnboarding)
+
+        // Pick Deep Work + 1-hour timer as preferred defaults
+        stateManager.setPreferredFocusProfile(FocusProfile.WORK)
+        stateManager.setDuration(DurationOption.FOR_ONE_HOUR)
+        assertEquals(FocusProfile.WORK, stateManager.state.value.preferredFocusProfile)
+
+        // Setting OFF falls back to DO_NOT_DISTURB
+        stateManager.setPreferredFocusProfile(FocusProfile.OFF)
+        assertEquals(FocusProfile.DO_NOT_DISTURB, stateManager.state.value.preferredFocusProfile)
+
+        // Restore WORK and complete without immediate activation
+        stateManager.setPreferredFocusProfile(FocusProfile.WORK)
+        stateManager.completeOnboarding(activatePreferredProfile = false)
+        assertTrue(stateManager.state.value.hasCompletedOnboarding)
+        assertEquals(FocusProfile.OFF, stateManager.getActiveProfile())
+
+        // Replay resets completion flag; completing with activatePreferredProfile = true engages WORK
+        stateManager.resetOnboardingForReplay()
+        assertFalse(stateManager.state.value.hasCompletedOnboarding)
+        stateManager.completeOnboarding(activatePreferredProfile = true)
+        assertTrue(stateManager.state.value.hasCompletedOnboarding)
+        assertEquals(FocusProfile.WORK, stateManager.getActiveProfile())
+
+        // Cleanup
+        stateManager.setDuration(DurationOption.UNTIL_TURNED_OFF)
+        stateManager.setPreferredFocusProfile(FocusProfile.DO_NOT_DISTURB)
+        stateManager.setProfile(FocusProfile.OFF)
+    }
 }
+
 
 
